@@ -1,0 +1,66 @@
+import { useEffect } from 'react';
+import { io } from 'socket.io-client';
+import { useDispatch, useSelector } from 'react-redux';
+import toast from 'react-hot-toast';
+import { pushRealtimeNotification } from '../store/slices/notificationSlice';
+import { fetchWallet } from '../store/slices/walletSlice';
+import { resolveSocketUrl } from '../utils/runtimeUrls';
+
+const SOCKET_URL = resolveSocketUrl();
+
+export function useSocketNotifications() {
+  const dispatch = useDispatch();
+  const { accessToken, user } = useSelector((s) => s.auth);
+
+  useEffect(() => {
+    if (!accessToken || !user) return;
+
+    const socket = io(SOCKET_URL, {
+      auth: { token: accessToken },
+      transports: ['websocket', 'polling'],
+    });
+
+    socket.on('notification:new', ({ notification }) => {
+      if (!notification) return;
+      dispatch(pushRealtimeNotification(notification));
+
+      const isDanger =
+        notification.category === 'SECURITY' ||
+        notification.type?.includes('FAILED') ||
+        notification.type?.includes('HIGH_RISK');
+
+      if (isDanger) {
+        toast.error(`${notification.title}: ${notification.message}`, { duration: 5500 });
+      } else {
+        toast.success(`${notification.title}: ${notification.message}`, { duration: 4000 });
+      }
+
+      if (
+        notification.category === 'PAYMENT' ||
+        notification.category === 'RECHARGE_BILL' ||
+        notification.category === 'SUBSCRIPTION'
+      ) {
+        dispatch(fetchWallet());
+      }
+
+      if (
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted' &&
+        notification.deliveryChannels?.browserPush
+      ) {
+        try {
+          new window.Notification(notification.title, {
+            body: notification.message,
+          });
+        } catch {
+          // Ignore browser push errors in restricted contexts
+        }
+      }
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [accessToken, user, dispatch]);
+}

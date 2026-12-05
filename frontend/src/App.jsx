@@ -1,0 +1,167 @@
+import React, { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
+import { Toaster } from 'react-hot-toast';
+import { fetchCurrentUser } from './store/slices/authSlice';
+import { useSystemThemeSync } from './hooks/useSmartPayTheme';
+import { MotionRoot, PageTransition, SplashScreen } from './components/common/MotionPrimitives';
+import DashboardLayout from './layouts/DashboardLayout';
+import { LoginPage, RegisterPage, ForgotPasswordPage } from './pages/AuthPages';
+import HomeDashboardPage from './pages/HomeDashboardPage';
+import SendMoneyPage from './pages/SendMoneyPage';
+import SendMoneyReviewPage from './pages/SendMoneyReviewPage';
+import SendMoneyPinPage from './pages/SendMoneyPinPage';
+import SendMoneyTrustPage from './pages/SendMoneyTrustPage';
+import SendMoneyConfirmPage from './pages/SendMoneyConfirmPage';
+import SendMoneyResultPage from './pages/SendMoneyResultPage';
+import ReceiveMoneyPage from './pages/ReceiveMoneyPage';
+import BankBalancePage from './pages/BankBalancePage';
+import BankBalanceProviderAuthPage from './pages/BankBalanceProviderAuthPage';
+import BankBalanceResultPage from './pages/BankBalanceResultPage';
+import ScanPayPage from './pages/ScanPayPage';
+import RechargeBillsPage from './pages/RechargeBillsPage';
+import TransactionsPage from './pages/TransactionsPage';
+import AutoPayPage from './pages/AutoPayPage';
+import SecurityCentrePage from './pages/SecurityCentrePage';
+import AssistantPage from './pages/AssistantPage';
+import NotificationsPage from './pages/NotificationsPage';
+import ProfilePage from './pages/ProfilePage';
+import AnalyticsPage from './pages/AnalyticsPage';
+import RefundsDisputesPage from './pages/RefundsDisputesPage';
+import SupportPage from './pages/SupportPage';
+import { MerchantPortalPage, AdminDashboardPage } from './pages/MerchantAndAdminPages';
+
+function ProtectedRoute({ children, roles }) {
+  const { user, initializing } = useSelector((s) => s.auth);
+  if (initializing) {
+    return <SplashScreen visible subtitle="Restoring SmartPay Session..." />;
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
+  return children;
+}
+
+function AnimatedRoutes() {
+  const location = useLocation();
+  const { user } = useSelector((s) => s.auth);
+  const isAuthRoute = ['/login', '/register', '/forgot-password'].includes(location.pathname);
+
+  const routesNode = (
+    <Routes location={location}>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <DashboardLayout key={user?._id || 'anon'} />
+          </ProtectedRoute>
+        }
+      >
+        <Route index element={<HomeDashboardPage />} />
+        <Route path="send-money" element={<SendMoneyPage />} />
+        <Route path="send-money/review" element={<SendMoneyReviewPage />} />
+        <Route path="send-money/pin" element={<SendMoneyPinPage />} />
+        <Route path="send-money/trust" element={<SendMoneyTrustPage />} />
+        <Route path="send-money/confirm" element={<SendMoneyConfirmPage />} />
+        <Route path="send-money/result/:transactionId" element={<SendMoneyResultPage />} />
+        <Route path="receive-money" element={<ReceiveMoneyPage />} />
+        <Route path="bank-balance" element={<BankBalancePage />} />
+        <Route path="bank-balance/provider-auth/:enquiryId" element={<BankBalanceProviderAuthPage />} />
+        <Route path="bank-balance/result/:enquiryId" element={<BankBalanceResultPage />} />
+        <Route path="scan-pay" element={<ScanPayPage />} />
+        <Route path="recharge-bills" element={<RechargeBillsPage />} />
+        <Route path="transactions" element={<TransactionsPage />} />
+        <Route path="autopay" element={<AutoPayPage />} />
+        <Route path="security" element={<SecurityCentrePage />} />
+        <Route path="assistant" element={<AssistantPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="profile" element={<ProfilePage />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="refunds-disputes" element={<RefundsDisputesPage />} />
+        <Route path="support" element={<SupportPage />} />
+        <Route
+          path="merchant"
+          element={
+            <ProtectedRoute roles={['MERCHANT', 'ADMIN']}>
+              <MerchantPortalPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin"
+          element={
+            <ProtectedRoute roles={['ADMIN', 'MODERATOR', 'SUPPORT_AGENT']}>
+              <AdminDashboardPage />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+
+  return isAuthRoute ? (
+    <PageTransition routeKey={location.pathname}>{routesNode}</PageTransition>
+  ) : (
+    routesNode
+  );
+}
+
+export default function App() {
+  const dispatch = useDispatch();
+  const { accessToken, user } = useSelector((s) => s.auth);
+  useSystemThemeSync();
+
+  const [showSplash, setShowSplash] = useState(() => {
+    try {
+      return !sessionStorage.getItem('sp_splash_seen');
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!showSplash) return undefined;
+    const timer = setTimeout(() => {
+      setShowSplash(false);
+      try {
+        sessionStorage.setItem('sp_splash_seen', '1');
+      } catch {
+        // ignore
+      }
+    }, 750);
+    return () => clearTimeout(timer);
+  }, [showSplash]);
+
+  useEffect(() => {
+    if (accessToken && !user) {
+      dispatch(fetchCurrentUser());
+    }
+  }, [accessToken, user, dispatch]);
+
+  return (
+    <MotionRoot>
+      <BrowserRouter>
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            style: {
+              background: 'var(--sp-surface)',
+              color: 'var(--sp-text)',
+              border: '1px solid var(--sp-border)',
+              borderRadius: '14px',
+              fontSize: '12px',
+              fontWeight: 600,
+            },
+          }}
+        />
+        <SplashScreen visible={showSplash} />
+        <AnimatedRoutes />
+      </BrowserRouter>
+    </MotionRoot>
+  );
+}

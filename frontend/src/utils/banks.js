@@ -1,0 +1,15 @@
+export const BANK_DIRECTORY = [
+  { name: 'State Bank of India', ifsc: 'SBIN0001024' },
+  { name: 'HDFC Bank', ifsc: 'HDFC0001024' },
+  { name: 'ICICI Bank', ifsc: 'ICIC0001024' },
+  { name: 'Axis Bank', ifsc: 'UTIB0001024' },
+  { name: 'Kotak Mahindra Bank', ifsc: 'KKBK0001024' },
+  { name: 'Punjab National Bank', ifsc: 'PUNB0001024' },
+  { name: 'Bank of Baroda', ifsc: 'BARB0001024' },
+  { name: 'Canara Bank', ifsc: 'CNRB0001024' },
+  { name: 'Union Bank of India', ifsc: 'UBIN0001024' },
+  { name: 'IndusInd Bank', ifsc: 'INDB0001024' },
+  { name: 'Yes Bank', ifsc: 'YESB0001024' },
+  { name: 'IDFC FIRST Bank', ifsc: 'IDFB0001024' },
+  { name: 'Federal Bank', ifsc: 'FDRL0001024' },
+];

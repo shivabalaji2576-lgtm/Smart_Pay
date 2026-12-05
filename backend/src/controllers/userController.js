@@ -1,0 +1,268 @@
+const argon2 = require('argon2');
+const { z } = require('zod');
+const User = require('../models/User');
+const Session = require('../models/Session');
+const { LoginHistory, RegisteredDevice } = require('../models/SecurityActivity');
+const { Beneficiary } = require('../models/Beneficiary');
+const { NOTIFICATION_CATEGORIES } = require('../constants');
+const ApiError = require('../utils/ApiError');
+const { sanitizeUser } = require('../services/authService');
+const { createAndDispatchNotification } = require('../services/notificationService');
+const { logAudit } = require('../services/auditService');
+
+const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  profileImage: z.string().trim().max(500).optional(),
+  themePreference: z.enum(['light', 'dark', 'system']).optional(),
+});
+
+const addBeneficiarySchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  identifier: z.string().trim().min(3).max(120),
+  nickname: z.string().trim().max(60).optional(),
+  isFavorite: z.boolean().optional(),
+});
+
+async function getProfile(req, res) {
+  const beneficiariesCount = await Beneficiary.countDocuments({ userId: req.user._id });
+  const activeSessionsCount = await Session.countDocuments({
+    userId: req.user._id,
+    isRevoked: false,
+    expiresAt: { $gt: new Date() },
+  });
+  res.json({
+    success: true,
+    data: {
+      user: sanitizeUser(req.user),
+      stats: { beneficiariesCount, activeSessionsCount },
+    },
+  });
+}
+
+async function updateProfile(req, res) {
+  const parsed = updateProfileSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0]?.message || 'Invalid profile input', 'VALIDATION_ERROR');
+  }
+  const { fullName, profileImage, themePreference } = parsed.data;
+  if (fullName !== undefined) req.user.fullName = fullName;
+  if (profileImage !== undefined) req.user.profileImage = profileImage;
+  if (themePreference !== undefined) req.user.themePreference = themePreference;
+  await req.user.save();
+
+  await createAndDispatchNotification({
+    userId: req.user._id,
+    type: 'PROFILE_UPDATED',
+    category: NOTIFICATION_CATEGORIES.SECURITY,
+    title: 'Account Details Updated',
+    message: 'Your SmartPay profile settings were updated.',
+    relatedEntityType: 'SECURITY',
+    actionUrl: '/profile',
+    isCriticalSecurity: true,
+  });
+
+  await logAudit({
+    actorId: req.user._id,
+    actorRole: req.user.role,
+    action: 'PROFILE_UPDATED',
+    targetType: 'User',
+    targetId: req.user._id,
+  });
+
+  res.json({
+    success: true,
+    message: 'Profile updated successfully.',
+    data: { user: sanitizeUser(req.user) },
+  });
+}
+
+async function getDevices(req, res) {
+  const devices = await RegisteredDevice.find({ userId: req.user._id }).sort({ lastActiveAt: -1 });
+  res.json({ success: true, data: { devices } });
+}
+
+async function toggleTrustDevice(req, res) {
+  const device = await RegisteredDevice.findOne({ _id: req.params.id, userId: req.user._id });
+  if (!device) throw new ApiError(404, 'Device not found.', 'DEVICE_NOT_FOUND');
+  device.isTrusted = !device.isTrusted;
+  await device.save();
+  res.json({ success: true, data: { device } });
+}
+
+async function removeDevice(req, res) {
+  const deleted = await RegisteredDevice.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
+  if (!deleted) throw new ApiError(404, 'Device not found.', 'DEVICE_NOT_FOUND');
+  res.json({ success: true, message: 'Device removed.' });
+}
+
+async function getLoginHistory(req, res) {
+  const history = await LoginHistory.find({ userId: req.user._id })
+    .sort({ createdAt: -1 })
+    .limit(50);
+  res.json({ success: true, data: { history } });
+}
+
+async function getSessions(req, res) {
+  const sessions = await Session.find({
+    userId: req.user._id,
+    isRevoked: false,
+    expiresAt: { $gt: new Date() },
+  })
+    .select('-refreshTokenHash')
+    .sort({ lastUsedAt: -1 });
+  res.json({ success: true, data: { sessions, currentSessionId: req.authSessionId } });
+}
+
+async function revokeSession(req, res) {
+  const session = await Session.findOne({ _id: req.params.id, userId: req.user._id });
+  if (!session) throw new ApiError(404, 'Session not found.', 'SESSION_NOT_FOUND');
+  session.isRevoked = true;
+  session.revokedReason = 'Revoked by user';
+  await session.save();
+  res.json({ success: true, message: 'Session revoked.' });
+}
+
+async function getBeneficiaries(req, res) {
+  const beneficiaries = await Beneficiary.find({ userId: req.user._id }).sort({ isFavorite: -1, createdAt: -1 });
+  res.json({ success: true, data: { beneficiaries } });
+}
+
+async function addBeneficiary(req, res) {
+  const parsed = addBeneficiarySchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0]?.message || 'Invalid beneficiary', 'VALIDATION_ERROR');
+  }
+  const { name, identifier, nickname, isFavorite } = parsed.data;
+  const cleanId = identifier.toLowerCase();
+  const targetUser = await User.findOne({
+    $or: [{ smartPayId: cleanId }, { mobile: identifier }, { upiStyleId: cleanId }],
+  });
+
+  const beneficiary = await Beneficiary.create({
+    userId: req.user._id,
+    beneficiaryUserId: targetUser ? targetUser._id : null,
+    name: targetUser ? targetUser.fullName : name,
+    smartPayId: targetUser ? targetUser.smartPayId : cleanId.includes('@') ? cleanId : '',
+    mobile: targetUser ? targetUser.mobile : /^\d+$/.test(identifier) ? identifier : '',
+    upiStyleId: targetUser ? targetUser.upiStyleId : cleanId,
+    nickname: nickname || name,
+    isFavorite: Boolean(isFavorite),
+    isTrusted: true,
+  });
+
+  res.status(201).json({ success: true, message: 'Beneficiary saved.', data: { beneficiary } });
+}
+
+async function deleteBeneficiary(req, res) {
+  const deleted = await Beneficiary.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
+  if (!deleted) throw new ApiError(404, 'Beneficiary not found.', 'BENEFICIARY_NOT_FOUND');
+  res.json({ success: true, message: 'Beneficiary removed.' });
+}
+
+async function requestAccountDeletion(req, res) {
+  const { password } = req.body;
+  if (!password) {
+    throw new ApiError(400, 'Password reauthentication is required to delete your account.', 'REAUTH_REQUIRED');
+  }
+  const user = await User.findById(req.user._id).select('+passwordHash');
+  const valid = await argon2.verify(user.passwordHash, password);
+  if (!valid) {
+    throw new ApiError(401, 'Incorrect password.', 'INVALID_PASSWORD');
+  }
+
+  user.deletionRequestedAt = new Date();
+  user.status = 'DELETED';
+  await user.save();
+  await Session.updateMany({ userId: user._id }, { isRevoked: true, revokedReason: 'Account deleted' });
+
+  await logAudit({
+    actorId: user._id,
+    actorRole: user.role,
+    action: 'ACCOUNT_DELETION_REQUESTED',
+    targetType: 'User',
+    targetId: user._id,
+  });
+
+  res.json({ success: true, message: 'Account marked for deletion and all sessions terminated.' });
+}
+
+async function setTransactionPin(req, res) {
+  const { pin, currentPassword, currentPin } = req.body;
+  if (!/^\d{4}$/.test(String(pin || '').trim())) {
+    throw new ApiError(400, 'Simulated SmartPay PIN must be exactly 4 digits.', 'INVALID_PIN_FORMAT');
+  }
+
+  const user = await User.findById(req.user._id).select('+passwordHash +transactionPinHash');
+  if (!user) throw new ApiError(404, 'User not found.', 'USER_NOT_FOUND');
+
+  // Changing an existing PIN requires either current 4-digit PIN OR account password reauthentication
+  if (user.hasTransactionPin) {
+    if (currentPin) {
+      if (!/^\d{4}$/.test(String(currentPin).trim()) || !user.transactionPinHash) {
+        throw new ApiError(401, 'Incorrect current PIN.', 'INVALID_TRANSACTION_PIN');
+      }
+      const validOldPin = await argon2.verify(user.transactionPinHash, String(currentPin).trim());
+      if (!validOldPin) {
+        throw new ApiError(401, 'Incorrect current PIN.', 'INVALID_TRANSACTION_PIN');
+      }
+    } else if (currentPassword) {
+      const validPw = await argon2.verify(user.passwordHash, currentPassword);
+      if (!validPw) {
+        throw new ApiError(401, 'Incorrect password.', 'INVALID_PASSWORD');
+      }
+    } else {
+      throw new ApiError(
+        400,
+        'Enter your current 4-digit PIN or account password to update an existing PIN.',
+        'REAUTH_REQUIRED'
+      );
+    }
+  }
+
+  user.transactionPinHash = await argon2.hash(String(pin).trim(), { type: argon2.argon2id });
+  user.hasTransactionPin = true;
+  user.pinFailedAttempts = 0;
+  user.pinLockUntil = null;
+  await user.save();
+
+  await createAndDispatchNotification({
+    userId: user._id,
+    type: 'TRANSACTION_PIN_UPDATED',
+    category: NOTIFICATION_CATEGORIES.SECURITY,
+    title: 'SmartPay Transaction PIN Updated',
+    message: 'Your simulated 4-digit SmartPay transaction PIN was set or updated.',
+    relatedEntityType: 'SECURITY',
+    actionUrl: '/profile',
+    isCriticalSecurity: true,
+  });
+
+  await logAudit({
+    actorId: user._id,
+    actorRole: user.role,
+    action: 'TRANSACTION_PIN_UPDATED',
+    targetType: 'User',
+    targetId: user._id,
+  });
+
+  res.json({
+    success: true,
+    message: 'Simulated 4-digit SmartPay transaction PIN saved.',
+    data: { user: sanitizeUser(user) },
+  });
+}
+
+module.exports = {
+  getProfile,
+  updateProfile,
+  setTransactionPin,
+  getDevices,
+  toggleTrustDevice,
+  removeDevice,
+  getLoginHistory,
+  getSessions,
+  revokeSession,
+  getBeneficiaries,
+  addBeneficiary,
+  deleteBeneficiary,
+  requestAccountDeletion,
+};

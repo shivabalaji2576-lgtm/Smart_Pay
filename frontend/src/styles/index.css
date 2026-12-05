@@ -1,0 +1,247 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+   SmartPay Unified CSS Variable Design System
+   Themes: Royal Violet (default), Money Green, Sunset Energy
+   Modes : Light (#F8FAFC), Dark (#0F172A), System Default
+   Semantic: Success (#10B981), Error (#EF4444), Warning (#F59E0B)
+   ============================================================================ */
+:root,
+:root[data-theme="royal-violet"] {
+  --sp-primary: #4F46E5;
+  --sp-secondary: #7C3AED;
+  --sp-accent: #06B6D4;
+
+  /* High-contrast readable ink variants for light canvas */
+  --sp-primary-ink: #4338CA;
+  --sp-secondary-ink: #6D28D9;
+  --sp-accent-ink: #0E7490;
+  --sp-on-accent: #0F172A;
+  --sp-primary-soft: rgba(79, 70, 229, 0.11);
+  --sp-accent-soft: rgba(6, 182, 212, 0.13);
+  --sp-glow: rgba(79, 70, 229, 0.36);
+  --sp-accent-glow: rgba(6, 182, 212, 0.42);
+
+  /* Surface gradients with guaranteed crisp white text legibility */
+  --sp-btn-gradient: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%);
+  --sp-hero-gradient: linear-gradient(135deg, #4F46E5 0%, #6D28D9 52%, #0891B2 100%);
+  --sp-header-gradient: linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(238, 242, 255, 0.88) 55%, rgba(236, 254, 255, 0.9) 100%);
+  --sp-header-line: linear-gradient(90deg, #4F46E5 0%, #7C3AED 50%, #06B6D4 100%);
+}
+
+:root[data-theme="money-green"] {
+  --sp-primary: #047857;
+  --sp-secondary: #10B981;
+  --sp-accent: #FBBF24;
+
+  --sp-primary-ink: #047857;
+  --sp-secondary-ink: #059669;
+  --sp-accent-ink: #B45309;
+  --sp-on-accent: #0F172A;
+  --sp-primary-soft: rgba(4, 120, 87, 0.11);
+  --sp-accent-soft: rgba(251, 191, 36, 0.18);
+  --sp-glow: rgba(4, 120, 87, 0.36);
+  --sp-accent-glow: rgba(251, 191, 36, 0.45);
+
+  --sp-btn-gradient: linear-gradient(135deg, #047857 0%, #10B981 100%);
+  --sp-hero-gradient: linear-gradient(135deg, #065F46 0%, #047857 48%, #059669 85%, #10B981 100%);
+  --sp-header-gradient: linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(236, 253, 245, 0.9) 55%, rgba(254, 252, 232, 0.92) 100%);
+  --sp-header-line: linear-gradient(90deg, #047857 0%, #10B981 55%, #FBBF24 100%);
+}
+
+:root[data-theme="sunset-energy"] {
+  --sp-primary: #DB2777;
+  --sp-secondary: #F97316;
+  --sp-accent: #FACC15;
+
+  --sp-primary-ink: #BE185D;
+  --sp-secondary-ink: #C2410C;
+  --sp-accent-ink: #A16207;
+  --sp-on-accent: #0F172A;
+  --sp-primary-soft: rgba(219, 39, 119, 0.11);
+  --sp-accent-soft: rgba(250, 204, 21, 0.2);
+  --sp-glow: rgba(219, 39, 119, 0.35);
+  --sp-accent-glow: rgba(249, 115, 22, 0.44);
+
+  --sp-btn-gradient: linear-gradient(135deg, #DB2777 0%, #F97316 100%);
+  --sp-hero-gradient: linear-gradient(135deg, #BE185D 0%, #DB2777 44%, #EA580C 82%, #F97316 100%);
+  --sp-header-gradient: linear-gradient(90deg, rgba(255, 255, 255, 0.92) 0%, rgba(253, 242, 248, 0.9) 55%, rgba(255, 247, 237, 0.92) 100%);
+  --sp-header-line: linear-gradient(90deg, #DB2777 0%, #F97316 55%, #FACC15 100%);
+}
+
+:root {
+  --sp-bg: #F8FAFC;
+  --sp-surface: #FFFFFF;
+  --sp-surface-muted: #F1F5F9;
+  --sp-border: #E2E8F0;
+  --sp-text: #0F172A;
+  --sp-muted: #475569;
+
+  --sp-success: #10B981;
+  --sp-success-ink: #047857;
+  --sp-success-soft: rgba(16, 185, 129, 0.12);
+
+  --sp-error: #EF4444;
+  --sp-error-ink: #DC2626;
+  --sp-error-soft: rgba(239, 68, 68, 0.11);
+
+  --sp-warning: #F59E0B;
+  --sp-warning-ink: #B45309;
+  --sp-warning-soft: rgba(245, 158, 11, 0.14);
+}
+
+.dark {
+  --sp-bg: #0F172A;
+  --sp-surface: #1E293B;
+  --sp-surface-muted: #141E33;
+  --sp-border: #334155;
+  --sp-text: #F8FAFC;
+  --sp-muted: #94A3B8;
+
+  --sp-success-ink: #34D399;
+  --sp-success-soft: rgba(16, 185, 129, 0.18);
+
+  --sp-error-ink: #F87171;
+  --sp-error-soft: rgba(239, 68, 68, 0.18);
+
+  --sp-warning-ink: #FBBF24;
+  --sp-warning-soft: rgba(245, 158, 11, 0.18);
+}
+
+.dark[data-theme="royal-violet"] {
+  --sp-primary-ink: #A5B4FC;
+  --sp-secondary-ink: #C4B5FD;
+  --sp-accent-ink: #22D3EE;
+  --sp-primary-soft: rgba(99, 102, 241, 0.2);
+  --sp-accent-soft: rgba(6, 182, 212, 0.2);
+  --sp-header-gradient: linear-gradient(90deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 27, 75, 0.78) 55%, rgba(15, 23, 42, 0.92) 100%);
+}
+
+.dark[data-theme="money-green"] {
+  --sp-primary-ink: #34D399;
+  --sp-secondary-ink: #6EE7B7;
+  --sp-accent-ink: #FBBF24;
+  --sp-primary-soft: rgba(16, 185, 129, 0.2);
+  --sp-accent-soft: rgba(251, 191, 36, 0.2);
+  --sp-header-gradient: linear-gradient(90deg, rgba(15, 23, 42, 0.92) 0%, rgba(6, 78, 59, 0.65) 55%, rgba(15, 23, 42, 0.92) 100%);
+}
+
+.dark[data-theme="sunset-energy"] {
+  --sp-primary-ink: #F472B6;
+  --sp-secondary-ink: #FB923C;
+  --sp-accent-ink: #FACC15;
+  --sp-primary-soft: rgba(219, 39, 119, 0.2);
+  --sp-accent-soft: rgba(250, 204, 21, 0.2);
+  --sp-header-gradient: linear-gradient(90deg, rgba(15, 23, 42, 0.92) 0%, rgba(131, 24, 67, 0.55) 55%, rgba(15, 23, 42, 0.92) 100%);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--sp-bg);
+    color: var(--sp-text);
+    transition: background-color 320ms cubic-bezier(0.4, 0, 0.2, 1), color 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+/* Smooth colour fade when switching themes or modes (excludes transform/opacity so Framer Motion runs at 60fps) */
+.sp-surface,
+.sp-card,
+.sp-header-gradient,
+.sp-sidebar,
+.sp-btn-primary,
+.sp-balance-card,
+.sp-input,
+.sp-pill {
+  transition-property: background-color, border-color, color, box-shadow, fill, stroke;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sp-header-gradient {
+  background: var(--sp-header-gradient);
+  border-color: var(--sp-border);
+}
+
+.sp-header-accent-bar {
+  background: var(--sp-header-line);
+}
+
+.sp-balance-card {
+  background: var(--sp-hero-gradient);
+  background-size: 160% 160%;
+  animation: spGradientDrift 14s ease infinite;
+  box-shadow: 0 18px 38px -14px var(--sp-glow);
+}
+
+.sp-btn-primary {
+  background: var(--sp-btn-gradient);
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px -6px var(--sp-glow);
+}
+
+.sp-btn-primary:hover:not(:disabled) {
+  box-shadow: 0 10px 26px -4px var(--sp-glow);
+  filter: brightness(1.06);
+}
+
+.sp-btn-secondary {
+  background: var(--sp-primary-soft);
+  color: var(--sp-primary-ink);
+  border: 1px solid color-mix(in srgb, var(--sp-primary) 26%, transparent);
+}
+
+.sp-btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sp-primary) 18%, transparent);
+}
+
+.sp-ambient-gradient {
+  background:
+    radial-gradient(circle at 12% 18%, var(--sp-primary-soft), transparent 44%),
+    radial-gradient(circle at 88% 82%, var(--sp-accent-soft), transparent 46%),
+    var(--sp-bg);
+}
+
+@keyframes spGradientDrift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  .sp-surface,
+  .sp-card,
+  .sp-header-gradient,
+  .sp-sidebar,
+  .sp-btn-primary,
+  .sp-balance-card,
+  .sp-input,
+  .sp-pill {
+    transition-duration: 0.01ms !important;
+    animation: none !important;
+  }
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
