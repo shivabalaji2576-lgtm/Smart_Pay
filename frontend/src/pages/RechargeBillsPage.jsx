@@ -29,6 +29,7 @@ import {
   SuccessCheckWithConfetti,
 } from '../components/common/MotionPrimitives';
 import AdCarousel from '../components/ads/AdCarousel';
+import TransactionPinModal from '../components/common/TransactionPinModal';
 import { formatINR, formatDate } from '../utils/format';
 
 const CATEGORIES = [
@@ -67,6 +68,7 @@ export default function RechargeBillsPage() {
   const [billHistory, setBillHistory] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [paymentOutcome, setPaymentOutcome] = useState(null);
+  const [pinPrompt, setPinPrompt] = useState(null);
 
   const catObj = CATEGORIES.find((c) => c.key === activeCategory) || CATEGORIES[0];
 
@@ -136,73 +138,111 @@ export default function RechargeBillsPage() {
     }
   }
 
-  async function handleSubmit(e) {
+  function handleSubmit(e) {
     e.preventDefault();
-    setSubmitting(true);
-    setPaymentOutcome(null);
-    const idempotencyKey = `RB-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    try {
-      if (catObj.isRecharge) {
-        const res = await api.post(
-          '/recharges/submit',
-          {
-            category: activeCategory,
-            providerCode: selectedProvider,
-            customerNumber,
-            planId: selectedPlan?._id || null,
-            amount: Number(selectedPlan ? selectedPlan.amount : amount),
-            simulateFailure,
-            saveBiller,
-            idempotencyKey,
-          },
-          { headers: { 'Idempotency-Key': idempotencyKey } }
-        );
-        if (res.data.data?.failed) {
-          toast.error(res.data.message);
-          setPaymentOutcome({ status: 'failed', message: res.data.message, key: Date.now() });
-        } else {
-          toast.success(res.data.message);
-          setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
-        }
-      } else {
-        const res = await api.post(
-          '/bills/pay',
-          {
-            billId: fetchedBill?._id || null,
-            category: activeCategory,
-            providerCode: selectedProvider,
-            consumerNumber,
-            amount: Number(amount),
-            saveBiller,
-            idempotencyKey,
-          },
-          { headers: { 'Idempotency-Key': idempotencyKey } }
-        );
-        toast.success(res.data.message);
-        setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
-        setFetchedBill(null);
-      }
-      dispatch(fetchWallet());
-      loadAllHistory();
-    } catch (err) {
-      const msg = err.response?.data?.message || 'Payment failed';
-      toast.error(msg);
-      setPaymentOutcome({ status: 'failed', message: msg, key: Date.now() });
-    } finally {
-      setSubmitting(false);
+    const payableAmount = Number(selectedPlan ? selectedPlan.amount : amount);
+    if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
+      toast.error('Please enter a valid payment amount.');
+      return;
     }
+    const idempotencyKey = `RB-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const providerTitle = providers.find((p) => p.code === selectedProvider)?.name || selectedProvider;
+
+    setPinPrompt({
+      title: catObj.isRecharge ? 'Authorize Recharge with PIN' : 'Authorize Bill Payment with PIN',
+      subtitle: `${providerTitle} • ${customerNumber}`,
+      amount: payableAmount,
+      amountNote: 'Balance deducts only after PIN verification',
+      confirmLabel: `Verify PIN & Pay ${formatINR(payableAmount)}`,
+      onConfirmPin: async (pin) => {
+        setSubmitting(true);
+        setPaymentOutcome(null);
+        try {
+          if (catObj.isRecharge) {
+            const res = await api.post(
+              '/recharges/submit',
+              {
+                category: activeCategory,
+                providerCode: selectedProvider,
+                customerNumber,
+                planId: selectedPlan?._id || null,
+                amount: payableAmount,
+                simulateFailure,
+                saveBiller,
+                idempotencyKey,
+                transactionPin: pin,
+              },
+              { headers: { 'Idempotency-Key': idempotencyKey } }
+            );
+            if (res.data.data?.failed) {
+              toast.error(res.data.message);
+              setPaymentOutcome({ status: 'failed', message: res.data.message, key: Date.now() });
+            } else {
+              toast.success(res.data.message);
+              setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
+            }
+          } else {
+            const res = await api.post(
+              '/bills/pay',
+              {
+                billId: fetchedBill?._id || null,
+                category: activeCategory,
+                providerCode: selectedProvider,
+                consumerNumber: customerNumber,
+                amount: payableAmount,
+                saveBiller,
+                idempotencyKey,
+                transactionPin: pin,
+              },
+              { headers: { 'Idempotency-Key': idempotencyKey } }
+            );
+            toast.success(res.data.message);
+            setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
+            setFetchedBill(null);
+          }
+          setPinPrompt(null);
+          dispatch(fetchWallet());
+          loadAllHistory();
+        } catch (err) {
+          const code = err.response?.data?.code;
+          if (
+            ['INVALID_TRANSACTION_PIN', 'PIN_REQUIRED', 'INVALID_PIN_FORMAT', 'PIN_LOCKED', 'TRANSACTION_PIN_NOT_SET'].includes(
+              code
+            )
+          ) {
+            throw err;
+          }
+          const msg = err.response?.data?.message || 'Payment failed';
+          toast.error(msg);
+          setPaymentOutcome({ status: 'failed', message: msg, key: Date.now() });
+          setPinPrompt(null);
+        } finally {
+          setSubmitting(false);
+        }
+      },
+    });
   }
 
-  async function handlePayReminder(bill) {
-    try {
-      const idempotencyKey = `REM-${bill._id}-${Date.now()}`;
-      await api.post('/bills/pay', { billId: bill._id, idempotencyKey });
-      toast.success(`Paid simulated bill ${bill.billNumber}!`);
-      dispatch(fetchWallet());
-      loadAllHistory();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Bill payment failed');
-    }
+  function handlePayReminder(bill) {
+    setPinPrompt({
+      title: 'Authorize Bill Payment with PIN',
+      subtitle: `${bill.providerName} • ${bill.consumerNumber}`,
+      amount: bill.amount,
+      amountNote: 'Balance deducts only after PIN verification',
+      confirmLabel: `Verify PIN & Pay ${formatINR(bill.amount)}`,
+      onConfirmPin: async (pin) => {
+        const idempotencyKey = `REM-${bill._id}-${Date.now()}`;
+        await api.post('/bills/pay', {
+          billId: bill._id,
+          idempotencyKey,
+          transactionPin: pin,
+        });
+        toast.success(`Paid simulated bill ${bill.billNumber}!`);
+        setPinPrompt(null);
+        dispatch(fetchWallet());
+        loadAllHistory();
+      },
+    });
   }
 
   async function downloadReceipt(transactionId) {
@@ -593,6 +633,17 @@ export default function RechargeBillsPage() {
           </div>
         </Card>
       </div>
+
+      <TransactionPinModal
+        open={Boolean(pinPrompt)}
+        onClose={() => setPinPrompt(null)}
+        title={pinPrompt?.title}
+        subtitle={pinPrompt?.subtitle}
+        amount={pinPrompt?.amount}
+        amountNote={pinPrompt?.amountNote}
+        confirmLabel={pinPrompt?.confirmLabel}
+        onVerifiedSubmit={pinPrompt?.onConfirmPin}
+      />
     </StaggerContainer>
   );
 }

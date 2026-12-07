@@ -45,6 +45,7 @@ const linkedBankAccountSchema = new mongoose.Schema(
     simulatedBankBalance: { type: Number, required: true, min: 0 },
     isPrimary: { type: Boolean, default: true },
     isSimulated: { type: Boolean, default: true },
+    syncWithWallet: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

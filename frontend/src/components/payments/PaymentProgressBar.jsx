@@ -1,22 +1,42 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check } from 'lucide-react';
+import { Check, Lock } from 'lucide-react';
 
 const STEPS = [
   { id: 1, label: 'Recipient' },
   { id: 2, label: 'Review' },
-  { id: 3, label: 'PIN Verification' },
+  { id: 3, label: 'PIN Verify' },
   { id: 4, label: 'Trust Check', conditional: true },
-  { id: 5, label: 'Confirmation' },
+  { id: 5, label: 'Confirm' },
   { id: 6, label: 'Result' },
 ];
 
 export default function PaymentProgressBar({ currentStep = 1, trustSkipped = false }) {
   const reduced = useReducedMotion();
+  const pct = Math.min(100, Math.max(0, Math.round(((currentStep - 1) / (STEPS.length - 1)) * 100)));
 
   return (
-    <nav aria-label="Payment progress" className="w-full">
-      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+    <nav aria-label="Payment progress" className="sp-glass-card w-full rounded-2xl p-2.5">
+      <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider">
+        <span className="sp-glass-emerald-pill inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold">
+          <Lock className="h-3 w-3" /> 256-Bit Secured
+        </span>
+        <span className="sp-glass-pill rounded-full px-2.5 py-0.5 text-[10px] font-bold">
+          Step {currentStep} / {STEPS.length}
+        </span>
+      </div>
+
+      <div className="mb-2.5 h-1 w-full overflow-hidden rounded-full bg-white/40 dark:bg-white/10">
+        <div
+          className="h-full rounded-full transition-all duration-300"
+          style={{
+            width: `${pct}%`,
+            background: 'linear-gradient(90deg, #0F766E 0%, #14B8A6 100%)',
+          }}
+        />
+      </div>
+
+      <ol className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
         {STEPS.map((step) => {
           const skipped = step.id === 4 && trustSkipped;
           const completed = currentStep > step.id;
@@ -31,45 +51,45 @@ export default function PaymentProgressBar({ currentStep = 1, trustSkipped = fal
               style={
                 active
                   ? {
-                      borderColor: 'var(--sp-primary)',
-                      backgroundColor: 'var(--sp-primary-soft)',
-                      color: 'var(--sp-primary-ink)',
+                      borderColor: '#0D9488',
+                      backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                      color: '#0F172A',
                     }
                   : completed
                   ? {
-                      borderColor: 'color-mix(in srgb, var(--sp-success) 38%, transparent)',
-                      backgroundColor: 'var(--sp-success-soft)',
+                      borderColor: 'rgba(16, 185, 129, 0.35)',
+                      backgroundColor: 'rgba(16, 185, 129, 0.16)',
                       color: 'var(--sp-success-ink)',
                     }
                   : undefined
               }
-              className={`sp-surface flex items-center gap-2 rounded-xl border px-2.5 py-2 text-[11px] font-semibold ${
+              className={`flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold backdrop-blur-xs ${
                 active
-                  ? 'font-bold shadow-xs'
+                  ? 'font-bold shadow-sm'
                   : skipped
-                  ? 'border-dashed border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-[var(--sp-muted)] opacity-75'
+                  ? 'border-dashed border-white/40 bg-white/25 text-[var(--sp-muted)] opacity-70 dark:border-white/15 dark:bg-white/5'
                   : completed
                   ? ''
-                  : 'border-[var(--sp-border)] bg-[var(--sp-surface)] text-[var(--sp-muted)]'
+                  : 'border-white/45 bg-white/30 text-[var(--sp-muted)] dark:border-white/12 dark:bg-white/5'
               }`}
             >
               <span
                 style={
                   active
-                    ? { background: 'var(--sp-btn-gradient)', color: '#FFFFFF' }
+                    ? { background: '#0F766E', color: '#FFFFFF' }
                     : completed
-                    ? { backgroundColor: 'var(--sp-success)', color: '#FFFFFF' }
+                    ? { backgroundColor: '#10B981', color: '#FFFFFF' }
                     : undefined
                 }
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-                  active || completed ? '' : 'bg-[var(--sp-surface-muted)] text-[var(--sp-muted)]'
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold ${
+                  active || completed ? '' : 'bg-white/55 text-[var(--sp-muted)] dark:bg-white/10'
                 }`}
               >
-                {completed && !skipped ? <Check className="h-3 w-3" /> : step.id}
+                {completed && !skipped ? <Check className="h-2.5 w-2.5" /> : step.id}
               </span>
               <span className="truncate">
                 {step.label}
-                {skipped ? ' (Skipped)' : ''}
+                {skipped ? ' (Skip)' : ''}
               </span>
             </motion.li>
           );

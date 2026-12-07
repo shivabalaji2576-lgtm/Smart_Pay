@@ -238,14 +238,24 @@ async function completeProviderEnquiry({ user, enquiryId, providerSessionToken, 
       return serializeEnquiry(claimed);
     }
 
+    const wallet = await walletService.getWalletByUserId(user._id).catch(() => null);
+    let effectiveBankBalance = Number(account.simulatedBankBalance);
+    if (account.syncWithWallet && wallet) {
+      effectiveBankBalance = Number(wallet.balance);
+      if (account.simulatedBankBalance !== effectiveBankBalance) {
+        await LinkedBankAccount.updateOne(
+          { _id: account._id },
+          { $set: { simulatedBankBalance: effectiveBankBalance } }
+        );
+      }
+    }
+
     claimed.status = 'COMPLETED';
-    claimed.returnedBalance = Number(account.simulatedBankBalance);
+    claimed.returnedBalance = effectiveBankBalance;
     claimed.isSimulatedResult = true;
     claimed.providerMessage = OUTCOME_MESSAGES.COMPLETED;
     claimed.completedAt = new Date();
     await claimed.save();
-
-    const wallet = await walletService.getWalletByUserId(user._id).catch(() => null);
 
     await logAudit({
       actorId: user._id,

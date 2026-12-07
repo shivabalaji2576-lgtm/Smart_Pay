@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { ArrowLeft, ArrowRight, FileCheck2 } from 'lucide-react';
 import api from '../services/api';
-import { Card } from '../components/common/UI';
+import { Card, CheckoutStage } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR } from '../utils/format';
 
@@ -93,9 +93,9 @@ export default function SendMoneyReviewPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <CheckoutStage>
       <div>
-        <h1 className="text-xl font-extrabold text-[var(--sp-text)] dark:text-white">Review Payment Details</h1>
+        <h1 className="text-xl font-extrabold text-[var(--sp-text)]">Review Payment Details</h1>
         <p className="text-xs text-[var(--sp-muted)]">
           Step 2 of Payment — Check recipient and balance details before PIN verification
         </p>
@@ -103,22 +103,27 @@ export default function SendMoneyReviewPage() {
 
       <PaymentProgressBar currentStep={2} />
 
-      <Card className="mx-auto max-w-lg space-y-5" padding="p-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)] dark:bg-[var(--sp-primary-soft)]">
-            <FileCheck2 className="h-5 w-5" />
+      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-6">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
+              <FileCheck2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[var(--sp-text)]">
+                Payment Summary
+              </h2>
+              <p className="text-xs text-[var(--sp-muted)]">
+                No money has been deducted yet.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base font-extrabold text-[var(--sp-text)] dark:text-white">
-              Payment Summary
-            </h2>
-            <p className="text-xs text-[var(--sp-muted)]">
-              No money has been deducted yet.
-            </p>
-          </div>
+          <span className="text-xl font-extrabold tabular-nums text-[var(--sp-primary-ink)]">
+            {formatINR(intent.amount)}
+          </span>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-slate-800/60">
+        <div className="sp-glass-summary space-y-3 rounded-2xl p-4 text-xs">
           <div className="flex justify-between gap-2">
             <span className="text-[var(--sp-muted)]">Recipient Name</span>
             <span className="font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
@@ -187,13 +192,14 @@ export default function SendMoneyReviewPage() {
             type="button"
             disabled={submitting}
             onClick={handleConfirmReview}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl sp-btn-primary bg-[var(--sp-primary)] py-2.5 text-sm font-bold text-white shadow-md transition hover:opacity-90 disabled:opacity-50"
+            style={{ background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 55%, #14B8A6 100%)' }}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
           >
             <span>{submitting ? 'Proceeding...' : 'Confirm and Continue'}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
       </Card>
-    </div>
+    </CheckoutStage>
   );
 }

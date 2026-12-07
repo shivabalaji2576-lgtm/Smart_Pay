@@ -1,29 +1,31 @@
 export const THEME_MODES = [
-  { id: 'light', label: 'Light', description: 'Crisp light canvas (#F8FAFC)' },
-  { id: 'dark', label: 'Dark', description: 'Deep slate night canvas (#0F172A)' },
+  { id: 'light', label: 'Light', description: 'Crisp sunlit glass over bank interior' },
+  { id: 'dark', label: 'Dark', description: 'Obsidian black smoked glass (#09090B)' },
   { id: 'system', label: 'System Default', description: 'Matches your device appearance' },
 ];
 
+export const BANK_ROOM_BACKDROP_URL = '/images/bank-room-bg.jpg';
+
 export const COLOR_THEMES = {
-  'royal-violet': {
-    id: 'royal-violet',
-    name: 'Royal Violet',
-    badge: 'Default',
-    primary: '#4F46E5',
-    secondary: '#7C3AED',
-    accent: '#06B6D4',
-    chartColors: ['#4F46E5', '#7C3AED', '#06B6D4', '#10B981', '#F59E0B', '#EF4444', '#6366F1'],
-    gradientPreview: 'linear-gradient(135deg, #4F46E5, #7C3AED, #06B6D4)',
+  glassmorphism: {
+    id: 'glassmorphism',
+    name: 'Glassmorphism',
+    badge: 'Obsidian',
+    primary: '#09644f',
+    secondary: '#1e7461',
+    accent: '#a43c27',
+    chartColors: ['#a43c27', '#18181b', '#09644f', '#996300', '#1e7461', '#75dac0', '#ff9177'],
+    gradientPreview: 'linear-gradient(135deg, #09090b, #18181b, #09644f)',
   },
-  'money-green': {
-    id: 'money-green',
-    name: 'Money Green',
-    badge: 'Wealth',
-    primary: '#047857',
-    secondary: '#10B981',
-    accent: '#FBBF24',
-    chartColors: ['#047857', '#10B981', '#FBBF24', '#0EA5E9', '#F59E0B', '#EF4444', '#34D399'],
-    gradientPreview: 'linear-gradient(135deg, #047857, #10B981, #FBBF24)',
+  'retro-futurism': {
+    id: 'retro-futurism',
+    name: 'Retro Futurism',
+    badge: 'Synthwave',
+    primary: '#A21CAF',
+    secondary: '#6D28D9',
+    accent: '#06B6D4',
+    chartColors: ['#A21CAF', '#6D28D9', '#06B6D4', '#F43F5E', '#F59E0B', '#10B981', '#22D3EE'],
+    gradientPreview: 'linear-gradient(135deg, #A21CAF, #6D28D9, #06B6D4)',
   },
   'sunset-energy': {
     id: 'sunset-energy',
@@ -40,7 +42,7 @@ export const COLOR_THEMES = {
 export const COLOR_THEME_LIST = Object.values(COLOR_THEMES);
 
 export const DEFAULT_THEME_MODE = 'system';
-export const DEFAULT_COLOR_THEME = 'royal-violet';
+export const DEFAULT_COLOR_THEME = 'glassmorphism';
 
 export function resolveSystemDark() {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -68,7 +70,7 @@ export function applyThemeToDocument(mode, palette) {
     if (themeMeta) {
       themeMeta.setAttribute(
         'content',
-        resolved === 'dark' ? '#0F172A' : COLOR_THEMES[safePalette].primary
+        resolved === 'dark' ? '#09090B' : COLOR_THEMES[safePalette].primary
       );
     }
   }

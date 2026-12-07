@@ -2,14 +2,45 @@ const { z } = require('zod');
 const subscriptionService = require('../services/subscriptionService');
 const ApiError = require('../utils/ApiError');
 
-const createSubSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  serviceProvider: z.string().trim().min(2).max(120),
-  category: z.string().trim().max(60).optional(),
-  amount: z.coerce.number().positive().max(50000),
+const createSubSchema = z
+  .object({
+    planCode: z.string().trim().max(60).optional(),
+    name: z.string().trim().min(2).max(120).optional(),
+    serviceProvider: z.string().trim().min(2).max(120).optional(),
+    category: z.string().trim().max(60).optional(),
+    amount: z.coerce.number().positive().max(50000).optional(),
+    billingFrequency: z.enum(['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
+    nextRenewalDate: z.string().optional(),
+    linkedBankAccountId: z.string().trim().optional(),
+    instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
+    maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
+    notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
+    retryOnFailure: z.boolean().optional(),
+    validUntil: z.string().optional(),
+    instructionNote: z.string().trim().max(300).optional(),
+    transactionPin: z.string().trim().max(10).optional(),
+    chargeFirstCycle: z.boolean().optional(),
+  })
+  .refine(
+    (d) => Boolean(d.planCode) || (Boolean(d.name) && Boolean(d.serviceProvider) && d.amount !== undefined),
+    { message: 'Provide either a subscription planCode or name, serviceProvider, and amount.' }
+  );
+
+const updateInstructionsSchema = z.object({
+  instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
+  maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
+  notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
+  retryOnFailure: z.boolean().optional(),
   billingFrequency: z.enum(['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
-  nextRenewalDate: z.string().optional(),
+  linkedBankAccountId: z.string().trim().nullable().optional(),
+  validUntil: z.string().optional(),
+  instructionNote: z.string().trim().max(300).optional(),
 });
+
+async function listPlans(req, res) {
+  const data = subscriptionService.listSubscriptionPlans(req.query.category);
+  res.json({ success: true, data });
+}
 
 async function listSubscriptions(req, res) {
   const data = await subscriptionService.listUserSubscriptions(req.user._id);
@@ -21,8 +52,36 @@ async function createSubscription(req, res) {
   if (!parsed.success) {
     throw new ApiError(400, parsed.error.issues[0]?.message || 'Invalid subscription', 'VALIDATION_ERROR');
   }
-  const subscription = await subscriptionService.createSubscription(req.user._id, parsed.data);
-  res.status(201).json({ success: true, message: 'Smart AutoPay subscription added.', data: { subscription } });
+  const out = await subscriptionService.createSubscription(req.user._id, parsed.data);
+  const subscription = out?.subscription || out;
+  const initialPayment = out?.initialPayment || null;
+  res.status(201).json({
+    success: true,
+    message: initialPayment
+      ? `AutoPay mandate authorized and ₹${subscription.amount} debited for first cycle.`
+      : 'Smart AutoPay subscription mandate authorized.',
+    data: {
+      subscription,
+      ...(initialPayment ? { initialPayment } : {}),
+    },
+  });
+}
+
+async function updateInstructions(req, res) {
+  const parsed = updateInstructionsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw new ApiError(400, parsed.error.issues[0]?.message || 'Invalid AutoPay instructions', 'VALIDATION_ERROR');
+  }
+  const subscription = await subscriptionService.updateAutoPayInstructions(
+    req.user._id,
+    req.params.id,
+    parsed.data
+  );
+  res.json({
+    success: true,
+    message: 'AutoPay standing instructions updated.',
+    data: { subscription },
+  });
 }
 
 async function keepActive(req, res) {
@@ -72,13 +131,39 @@ async function resumeSubscription(req, res) {
 }
 
 async function renewNow(req, res) {
-  const data = await subscriptionService.triggerSimulatedRenewal(req.user._id, req.params.id);
+  const data = await subscriptionService.triggerSimulatedRenewal(req.user._id, req.params.id, {
+    transactionPin: req.body?.transactionPin,
+  });
   res.json({ success: true, message: 'Simulated renewal processed.', data });
 }
 
+async function approveRenewal(req, res) {
+  const data = await subscriptionService.approveManualRenewal(req.user._id, req.params.id, {
+    transactionPin: req.body?.transactionPin,
+  });
+  res.json({ success: true, message: 'AutoPay renewal approved and debited.', data });
+}
+
+async function processDue(req, res) {
+  const summary = await subscriptionService.processDueAutoPayInstructions(req.user._id, {
+    transactionPin: req.body?.transactionPin,
+    enforcePin: true,
+  });
+  res.json({
+    success: true,
+    message:
+      summary.processedCount === 0
+        ? 'No due AutoPay mandates pending right now.'
+        : `Processed ${summary.processedCount} due AutoPay mandate(s).`,
+    data: summary,
+  });
+}
+
 module.exports = {
+  listPlans,
   listSubscriptions,
   createSubscription,
+  updateInstructions,
   keepActive,
   pauseSubscription,
   confirmProviderPause,
@@ -86,4 +171,6 @@ module.exports = {
   confirmProviderCancel,
   resumeSubscription,
   renewNow,
+  approveRenewal,
+  processDue,
 };

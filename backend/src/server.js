@@ -5,9 +5,34 @@ const { logger } = require('./config/logger');
 const { initSocketServer } = require('./sockets/socketManager');
 const { startScheduler, stopScheduler } = require('./jobs/backgroundScheduler');
 const { seedDatabase } = require('./seeds/seedData');
+const User = require('./models/User');
+const Wallet = require('./models/Wallet');
+const { LinkedBankAccount } = require('./models/OnboardingAndBank');
 const app = require('./app');
 
 let server;
+
+async function syncExistingNonDemoPrimaryBanks() {
+  try {
+    const customUsers = await User.find({
+      email: { $not: /@smartpay\.demo$/i },
+    }).select('_id');
+
+    for (const u of customUsers) {
+      const bank = await LinkedBankAccount.findOne({ userId: u._id, isPrimary: true });
+      if (bank && !bank.syncWithWallet) {
+        const wallet = await Wallet.findOne({ userId: u._id });
+        const targetBal = wallet ? Number(wallet.balance) : 1000;
+        await LinkedBankAccount.updateOne(
+          { _id: bank._id },
+          { $set: { simulatedBankBalance: targetBal, syncWithWallet: true } }
+        );
+      }
+    }
+  } catch (err) {
+    logger.warn('Non-demo primary bank sync check skipped', { error: err.message });
+  }
+}
 
 async function startServer() {
   try {
@@ -17,6 +42,8 @@ async function startServer() {
       const seedRes = await seedDatabase({ force: false });
       logger.info('Database auto-seed check', seedRes);
     }
+
+    await syncExistingNonDemoPrimaryBanks();
 
     server = http.createServer(app);
     initSocketServer(server);

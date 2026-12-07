@@ -59,7 +59,7 @@ export default function FloatingAssistant() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.94 }}
             transition={{ duration: reduced ? 0.08 : 0.2, ease: 'easeOut' }}
-            className="sp-surface flex h-[460px] w-[350px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-2xl"
+            className="sp-surface sp-popover flex h-[460px] w-[350px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--sp-border)] shadow-2xl"
           >
             <div
               className="flex items-center justify-between px-4 py-3 text-white"

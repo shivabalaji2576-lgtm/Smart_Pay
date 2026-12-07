@@ -188,20 +188,22 @@ async function requestAccountDeletion(req, res) {
 
 async function setTransactionPin(req, res) {
   const { pin, currentPassword, currentPin } = req.body;
-  if (!/^\d{4}$/.test(String(pin || '').trim())) {
-    throw new ApiError(400, 'Simulated SmartPay PIN must be exactly 4 digits.', 'INVALID_PIN_FORMAT');
+  const cleanPin = String(pin || '').trim();
+  if (!/^(?:\d{4}|\d{6})$/.test(cleanPin)) {
+    throw new ApiError(400, 'Simulated SmartPay PIN must be 4 or 6 digits.', 'INVALID_PIN_FORMAT');
   }
 
   const user = await User.findById(req.user._id).select('+passwordHash +transactionPinHash');
   if (!user) throw new ApiError(404, 'User not found.', 'USER_NOT_FOUND');
 
-  // Changing an existing PIN requires either current 4-digit PIN OR account password reauthentication
+  // Changing an existing PIN requires either current PIN OR account password reauthentication
   if (user.hasTransactionPin) {
     if (currentPin) {
-      if (!/^\d{4}$/.test(String(currentPin).trim()) || !user.transactionPinHash) {
+      const cleanOldPin = String(currentPin).trim();
+      if (!/^(?:\d{4}|\d{6})$/.test(cleanOldPin) || !user.transactionPinHash) {
         throw new ApiError(401, 'Incorrect current PIN.', 'INVALID_TRANSACTION_PIN');
       }
-      const validOldPin = await argon2.verify(user.transactionPinHash, String(currentPin).trim());
+      const validOldPin = await argon2.verify(user.transactionPinHash, cleanOldPin);
       if (!validOldPin) {
         throw new ApiError(401, 'Incorrect current PIN.', 'INVALID_TRANSACTION_PIN');
       }
@@ -213,14 +215,15 @@ async function setTransactionPin(req, res) {
     } else {
       throw new ApiError(
         400,
-        'Enter your current 4-digit PIN or account password to update an existing PIN.',
+        'Enter your current PIN or account password to update an existing PIN.',
         'REAUTH_REQUIRED'
       );
     }
   }
 
-  user.transactionPinHash = await argon2.hash(String(pin).trim(), { type: argon2.argon2id });
+  user.transactionPinHash = await argon2.hash(cleanPin, { type: argon2.argon2id });
   user.hasTransactionPin = true;
+  user.transactionPinLength = cleanPin.length;
   user.pinFailedAttempts = 0;
   user.pinLockUntil = null;
   await user.save();
@@ -230,7 +233,7 @@ async function setTransactionPin(req, res) {
     type: 'TRANSACTION_PIN_UPDATED',
     category: NOTIFICATION_CATEGORIES.SECURITY,
     title: 'SmartPay Transaction PIN Updated',
-    message: 'Your simulated 4-digit SmartPay transaction PIN was set or updated.',
+    message: `Your simulated ${cleanPin.length}-digit SmartPay transaction PIN was set or updated.`,
     relatedEntityType: 'SECURITY',
     actionUrl: '/profile',
     isCriticalSecurity: true,
@@ -246,7 +249,7 @@ async function setTransactionPin(req, res) {
 
   res.json({
     success: true,
-    message: 'Simulated 4-digit SmartPay transaction PIN saved.',
+    message: `Simulated ${cleanPin.length}-digit SmartPay transaction PIN saved.`,
     data: { user: sanitizeUser(user) },
   });
 }

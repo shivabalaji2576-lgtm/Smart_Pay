@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { Lock, ArrowLeft, ShieldCheck, Eye, EyeOff, Delete, KeyRound } from 'lucide-react';
 import api from '../services/api';
 import { setUser } from '../store/slices/authSlice';
-import { Card, SkeletonCard } from '../components/common/UI';
+import { Card, CheckoutStage, SkeletonCard } from '../components/common/UI';
 import {
   FailureShakeEffect,
   MotionButton,
@@ -215,13 +215,14 @@ export default function SendMoneyPinPage() {
   }
 
   return (
-    <StaggerContainer className="mx-auto max-w-3xl space-y-5">
+    <CheckoutStage>
+    <StaggerContainer className="space-y-5">
       <StaggerItem>
         <PaymentProgressBar currentStep={3} />
       </StaggerItem>
 
       <StaggerItem>
-        <Card className="mx-auto max-w-md space-y-5" padding="p-7">
+        <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
           <div className="flex flex-col items-center text-center">
             <div
               className="flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -365,14 +366,14 @@ export default function SendMoneyPinPage() {
               </div>
 
               {/* Numeric Keypad Support */}
-              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3">
+              <div className="sp-glass-summary grid grid-cols-3 gap-2 rounded-2xl p-3">
                 {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
                   <MotionButton
                     key={num}
                     variant="ghost"
                     disabled={verifying}
                     onClick={() => handleKeypadDigit(num)}
-                    className="rounded-xl bg-[var(--sp-surface)] py-2.5 text-sm font-bold text-[var(--sp-text)] shadow-xs hover:bg-[var(--sp-primary-soft)] disabled:opacity-50"
+                    className="sp-glass-keypad-btn rounded-xl py-2.5 text-sm font-bold text-[var(--sp-text)] disabled:opacity-50"
                   >
                     {num}
                   </MotionButton>
@@ -381,7 +382,7 @@ export default function SendMoneyPinPage() {
                   type="button"
                   disabled={verifying}
                   onClick={handleKeypadClear}
-                  className="rounded-xl bg-[var(--sp-surface)] py-2.5 text-xs font-bold text-[var(--sp-muted)] shadow-xs hover:bg-[var(--sp-border)]/40"
+                  className="sp-glass-keypad-btn rounded-xl py-2.5 text-xs font-bold text-[var(--sp-muted)]"
                 >
                   Clear
                 </button>
@@ -389,7 +390,7 @@ export default function SendMoneyPinPage() {
                   variant="ghost"
                   disabled={verifying}
                   onClick={() => handleKeypadDigit('0')}
-                  className="rounded-xl bg-[var(--sp-surface)] py-2.5 text-sm font-bold text-[var(--sp-text)] shadow-xs hover:bg-[var(--sp-primary-soft)] disabled:opacity-50"
+                  className="sp-glass-keypad-btn rounded-xl py-2.5 text-sm font-bold text-[var(--sp-text)] disabled:opacity-50"
                 >
                   0
                 </MotionButton>
@@ -398,7 +399,7 @@ export default function SendMoneyPinPage() {
                   disabled={verifying}
                   onClick={handleKeypadBackspace}
                   aria-label="Backspace digit"
-                  className="flex items-center justify-center rounded-xl bg-[var(--sp-surface)] py-2.5 text-[var(--sp-muted)] shadow-xs hover:bg-[var(--sp-border)]/40"
+                  className="sp-glass-keypad-btn flex items-center justify-center rounded-xl py-2.5 text-[var(--sp-muted)]"
                 >
                   <Delete className="h-4 w-4" />
                 </button>
@@ -433,5 +434,6 @@ export default function SendMoneyPinPage() {
         </Card>
       </StaggerItem>
     </StaggerContainer>
+    </CheckoutStage>
   );
 }

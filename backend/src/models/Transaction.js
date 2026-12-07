@@ -8,6 +8,7 @@ const {
 const transactionSchema = new mongoose.Schema(
   {
     referenceId: { type: String, required: true, unique: true },
+    transferId: { type: String, trim: true, index: true },
     idempotencyKey: { type: String },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     counterpartyUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },

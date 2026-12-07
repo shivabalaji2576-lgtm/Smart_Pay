@@ -18,10 +18,14 @@ import {
   Eye,
   EyeOff,
   Lock,
+  QrCode,
+  Repeat,
+  Zap,
+  Sparkles,
 } from 'lucide-react';
 import { setAuthSession } from '../store/slices/authSlice';
 import { SmartPayLogo, Card } from '../components/common/UI';
-import { AmbientBackground, MotionButton } from '../components/common/MotionPrimitives';
+import { MotionButton } from '../components/common/MotionPrimitives';
 import {
   InlineMobileThemeBar,
   ThemeSwitcher,
@@ -30,12 +34,31 @@ import { useSmartPayTheme } from '../hooks/useSmartPayTheme';
 import { BANK_DIRECTORY } from '../utils/banks';
 import api from '../services/api';
 
-const DEMO_MOBILE_ACCOUNTS = [
-  { label: 'Customer (Aarav)', mobile: '9876543210' },
-  { label: 'Merchant (FreshMart)', mobile: '9811122233' },
-  { label: 'Moderator', mobile: '9811122255' },
-  { label: 'Support Agent', mobile: '9811122244' },
-  { label: 'Administrator', mobile: '9811122266' },
+const HERO_HIGHLIGHTS = [
+  {
+    code: '01',
+    icon: QrCode,
+    title: 'SCAN & PAY',
+    desc: 'Universal QR & UPI checkout',
+  },
+  {
+    code: '02',
+    icon: Repeat,
+    title: 'AUTO-PAY',
+    desc: 'Plans & PIN mandates',
+  },
+  {
+    code: '03',
+    icon: ShieldCheck,
+    title: 'QR SHIELD',
+    desc: 'Fraud & risk telemetry',
+  },
+  {
+    code: '04',
+    icon: Zap,
+    title: 'INSTANT RAILS',
+    desc: 'Bills, top-ups & ledger',
+  },
 ];
 
 const SIGNUP_STEPS = [
@@ -154,7 +177,6 @@ export function LoginPage() {
 
   return (
     <div className={`relative flex min-h-screen flex-col items-center justify-center ${isPhoneUI ? 'p-3 py-5' : 'p-4'}`}>
-      <AmbientBackground />
       <div className="mb-3 flex w-full max-w-4xl items-center justify-between gap-2 md:justify-end">
         <div className="flex-1 md:hidden">
           <InlineMobileThemeBar compact />
@@ -170,47 +192,87 @@ export function LoginPage() {
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         className="sp-surface grid w-full max-w-4xl overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-2xl md:grid-cols-2"
       >
-        <div className={`sp-balance-card relative flex flex-col justify-between overflow-hidden text-white ${isPhoneUI ? 'p-5' : 'p-8'}`}>
-          <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-white/15 blur-2xl" />
-          <div className="pointer-events-none absolute -bottom-10 left-8 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
+        <div className={`sp-retro-hero relative flex flex-col justify-between overflow-hidden text-white ${isPhoneUI ? 'p-5' : 'p-8'}`}>
+          {/* Retro-Futurism Horizon Sun & Perspective Grid Backdrop */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-24 flex justify-center overflow-hidden"
+          >
+            <div className="sp-retro-sun h-36 w-36 rounded-full opacity-45" />
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-24 h-px bg-gradient-to-r from-transparent via-cyan-300/70 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="sp-retro-grid pointer-events-none absolute inset-x-0 bottom-0 h-28 opacity-45"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-10 -top-10 h-40 w-40 rounded-full bg-fuchsia-500/25 blur-2xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-10 top-12 h-36 w-36 rounded-full bg-cyan-400/20 blur-2xl"
+          />
+
           <div className="relative">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur-xs">
-              <ShieldCheck className="h-4 w-4" />
-              Mobile OTP Authentication
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-300/30 bg-black/30 px-3 py-1 font-mono text-[11px] font-semibold tracking-wider text-cyan-200 backdrop-blur-xs">
+              <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_8px_#22d3ee]" />
+              SMARTPAY // RETRO-FUTURE RAIL
             </div>
-            <h1 className={`mt-4 font-extrabold leading-tight ${isPhoneUI ? 'text-xl' : 'mt-6 text-3xl'}`}>
-              SmartPay Digital Payments & Security
+            <h1 className={`mt-4 font-extrabold leading-tight tracking-tight ${isPhoneUI ? 'text-xl' : 'mt-6 text-3xl'}`}>
+              Next-Era{' '}
+              <span className="bg-gradient-to-r from-cyan-200 via-white to-fuchsia-200 bg-clip-text text-transparent">
+                Digital Payments
+              </span>
             </h1>
             {!isPhoneUI && (
-              <p className="mt-3 text-sm text-white/90">
-                Sign in using your registered mobile number & OTP, or create a new SmartPay account with your own simulated bank account and PIN.
+              <p className="mt-3 text-sm leading-relaxed text-slate-200/90">
+                Sign in securely via mobile OTP, or launch your account with a linked bank and 4-digit PIN protection.
               </p>
             )}
           </div>
-          <div className={`relative rounded-2xl bg-black/20 p-3.5 text-xs backdrop-blur-xs ${isPhoneUI ? 'mt-4' : 'mt-8 p-4'}`}>
-            <p className="font-bold">Registered Demo Numbers</p>
-            {!isPhoneUI && (
-              <p className="mt-1 text-white/85">
-                Tap a seeded number below to test instant OTP login, or enter any new 10-digit number to start guided onboarding.
+
+          <div className={`relative rounded-2xl border border-cyan-300/25 bg-black/35 p-3.5 text-xs backdrop-blur-md ${isPhoneUI ? 'mt-4' : 'mt-8 p-4'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wider text-cyan-200">
+                <Sparkles className="h-3.5 w-3.5 text-fuchsia-300" />
+                CORE SYSTEMS // ONLINE
               </p>
-            )}
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {DEMO_MOBILE_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.mobile}
-                  type="button"
-                  onClick={() => {
-                    setMobile(acc.mobile);
-                    setOtpRequested(false);
-                    setUnregisteredPrompt(false);
-                    setOtp('');
-                  }}
-                  className="rounded-lg bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/30"
-                >
-                  {acc.label} ({acc.mobile})
-                </button>
-              ))}
+              <span className="rounded-full border border-fuchsia-300/35 bg-fuchsia-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-fuchsia-200">
+                PIN ARMED
+              </span>
             </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {HERO_HIGHLIGHTS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="sp-retro-hud-card rounded-xl p-2.5 transition"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] font-bold tracking-wide text-cyan-100">
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                        <span className="truncate">{item.title}</span>
+                      </span>
+                      <span className="font-mono text-[9px] text-fuchsia-300/80">{item.code}</span>
+                    </div>
+                    {!isPhoneUI && (
+                      <p className="mt-1 text-[11px] leading-snug text-slate-200/80">
+                        {item.desc}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 flex items-center justify-center gap-2 border-t border-cyan-300/20 pt-2.5 font-mono text-[10px] tracking-wider text-cyan-100/80">
+              <Lock className="h-3 w-3 shrink-0 text-fuchsia-300" />
+              256-BIT SESSION • PIN SHIELD • REAL-TIME LEDGER
+            </p>
           </div>
         </div>
 
@@ -607,7 +669,6 @@ export function RegisterPage() {
 
   return (
     <div className={`relative flex min-h-screen flex-col items-center justify-center ${isPhoneUI ? 'p-3 py-5' : 'p-4'}`}>
-      <AmbientBackground />
       <div className="mb-3 flex w-full max-w-lg items-center justify-between gap-2 md:justify-end">
         <div className="flex-1 md:hidden">
           <InlineMobileThemeBar compact />
@@ -1251,7 +1312,6 @@ export function ForgotPasswordPage() {
 
   return (
     <div className={`relative flex min-h-screen flex-col items-center justify-center ${isPhoneUI ? 'p-3 py-5' : 'p-4'}`}>
-      <AmbientBackground />
       <div className="mb-3 flex w-full max-w-md items-center justify-between gap-2 md:justify-end">
         <div className="flex-1 md:hidden">
           <InlineMobileThemeBar compact />

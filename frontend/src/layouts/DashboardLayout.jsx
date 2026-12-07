@@ -25,7 +25,7 @@ import {
   Landmark,
 } from 'lucide-react';
 import { SmartPayLogo } from '../components/common/UI';
-import { AmbientBackground, MotionButton, PageTransition } from '../components/common/MotionPrimitives';
+import { MotionButton, PageTransition } from '../components/common/MotionPrimitives';
 import {
   InlineMobileThemeBar,
   ThemeSwitcher,
@@ -70,11 +70,12 @@ export default function DashboardLayout() {
 
   useSocketNotifications();
 
+  const userId = user?.id || user?._id;
   useEffect(() => {
-    if (!user?._id) return;
+    if (!userId) return;
     dispatch(fetchWallet());
     dispatch(fetchNotifications({ limit: 15 }));
-  }, [dispatch, user?._id]);
+  }, [dispatch, userId]);
 
   async function handleLogout() {
     await dispatch(logoutUser());
@@ -100,8 +101,8 @@ export default function DashboardLayout() {
             style={({ isActive }) =>
               isActive
                 ? {
-                    background: 'var(--sp-btn-gradient)',
-                    color: '#FFFFFF',
+                    background: 'var(--sp-nav-active-bg, var(--sp-btn-gradient))',
+                    color: 'var(--sp-nav-active-ink, #FFFFFF)',
                     boxShadow: '0 8px 18px -6px var(--sp-glow)',
                   }
                 : undefined
@@ -109,7 +110,7 @@ export default function DashboardLayout() {
             className={({ isActive }) =>
               `sp-pill flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium ${
                 isActive
-                  ? 'font-semibold text-white'
+                  ? 'font-semibold'
                   : 'text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)]'
               }`
             }
@@ -146,8 +147,8 @@ export default function DashboardLayout() {
             style={({ isActive }) =>
               isActive
                 ? {
-                    background: 'var(--sp-btn-gradient)',
-                    color: '#FFFFFF',
+                    background: 'var(--sp-nav-active-bg, var(--sp-btn-gradient))',
+                    color: 'var(--sp-nav-active-ink, #FFFFFF)',
                     boxShadow: '0 8px 18px -6px var(--sp-glow)',
                   }
                 : undefined
@@ -155,7 +156,7 @@ export default function DashboardLayout() {
             className={({ isActive }) =>
               `sp-pill flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                 isActive
-                  ? 'font-semibold text-white'
+                  ? 'font-semibold'
                   : 'text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)]'
               }`
             }
@@ -177,13 +178,16 @@ export default function DashboardLayout() {
               onClick={onClickItem}
               style={({ isActive }) =>
                 isActive
-                  ? { background: 'var(--sp-btn-gradient)', color: '#FFFFFF' }
+                  ? {
+                      background: 'var(--sp-nav-active-bg, var(--sp-btn-gradient))',
+                      color: 'var(--sp-nav-active-ink, #FFFFFF)',
+                    }
                   : undefined
               }
               className={({ isActive }) =>
                 `sp-pill flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   isActive
-                    ? 'font-semibold text-white'
+                    ? 'font-semibold'
                     : 'text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)]'
                 }`
               }
@@ -198,13 +202,16 @@ export default function DashboardLayout() {
               onClick={onClickItem}
               style={({ isActive }) =>
                 isActive
-                  ? { background: 'var(--sp-btn-gradient)', color: '#FFFFFF' }
+                  ? {
+                      background: 'var(--sp-nav-active-bg, var(--sp-btn-gradient))',
+                      color: 'var(--sp-nav-active-ink, #FFFFFF)',
+                    }
                   : undefined
               }
               className={({ isActive }) =>
                 `sp-pill flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
                   isActive
-                    ? 'font-semibold text-white'
+                    ? 'font-semibold'
                     : 'text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)]'
                 }`
               }
@@ -220,11 +227,10 @@ export default function DashboardLayout() {
 
   return (
     <div className="relative min-h-screen text-[var(--sp-text)]">
-      <AmbientBackground />
 
       {/* Desktop Sidebar (hidden on mobile screens) */}
       <aside
-        className="sp-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--sp-border)] bg-[var(--sp-surface)]/95 backdrop-blur-md lg:flex"
+        className="sp-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[var(--sp-border)] lg:flex"
       >
         <div className="sp-header-accent-bar h-0.5 w-full" />
         <div className="flex h-16 items-center border-b border-[var(--sp-border)] px-5">
@@ -261,7 +267,7 @@ export default function DashboardLayout() {
               animate={reduced ? { opacity: 1 } : { x: 0 }}
               exit={reduced ? { opacity: 0 } : { x: '-100%' }}
               transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-              className="sp-sidebar relative z-10 flex w-72 max-w-[85vw] flex-col bg-[var(--sp-surface)]"
+              className="sp-sidebar sp-popover relative z-10 flex w-72 max-w-[85vw] flex-col"
             >
               <div className="sp-header-accent-bar h-1 w-full" />
               <div className="flex h-14 items-center justify-between border-b border-[var(--sp-border)] px-4">

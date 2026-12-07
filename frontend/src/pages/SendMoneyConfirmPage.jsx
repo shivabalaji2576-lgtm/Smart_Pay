@@ -5,7 +5,7 @@ import toast from 'react-hot-toast';
 import { ShieldCheck, Send, Info } from 'lucide-react';
 import api from '../services/api';
 import { fetchWallet } from '../store/slices/walletSlice';
-import { Card, Badge } from '../components/common/UI';
+import { Card, Badge, CheckoutStage } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR } from '../utils/format';
 
@@ -123,23 +123,30 @@ export default function SendMoneyConfirmPage() {
     : 'PIN Verified (Saved Trusted Recipient)';
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <CheckoutStage>
       <PaymentProgressBar
         currentStep={5}
         trustSkipped={!intent.requiresTrustVerification}
       />
 
-      <Card className="mx-auto max-w-md space-y-5" padding="p-7">
-        <div>
-          <h1 className="text-xl font-extrabold text-[var(--sp-text)] dark:text-white">
-            Final Payment Confirmation
-          </h1>
-          <p className="mt-1 text-xs text-[var(--sp-muted)]">
-            Step 5 of Payment — Final authorization
+      <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
+        <div className="sp-glass-teal-card relative overflow-hidden rounded-2xl p-4 text-white">
+          <div className="flex items-center justify-between">
+            <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-xs">
+              SmartPay Platinum • 3-D Secure
+            </span>
+            <span className="text-[11px] font-bold tracking-widest opacity-90">UPI / RAIL</span>
+          </div>
+          <p className="mt-3 text-3xl font-extrabold tabular-nums">
+            {formatINR(intent.amount)}
           </p>
+          <div className="mt-2 flex items-center justify-between text-[11px] text-teal-50/90">
+            <span>To: <strong className="text-white">{intent.recipientName}</strong></span>
+            <span>PIN Verified</span>
+          </div>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-slate-800/60">
+        <div className="sp-glass-summary space-y-3 rounded-2xl p-4 text-xs">
           <div className="flex justify-between gap-2">
             <span className="text-[var(--sp-muted)]">Recipient Name</span>
             <span className="font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
@@ -199,13 +206,14 @@ export default function SendMoneyConfirmPage() {
             type="button"
             disabled={confirming}
             onClick={handleConfirmAndPay}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-[var(--sp-success)] py-3 text-sm font-bold text-white shadow-md transition hover:bg-emerald-700 disabled:opacity-50"
+            style={{ background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 55%, #14B8A6 100%)' }}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
             <span>{confirming ? 'Processing Payment...' : `Pay ${formatINR(intent.amount)}`}</span>
           </button>
         </div>
       </Card>
-    </div>
+    </CheckoutStage>
   );
 }

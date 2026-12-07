@@ -82,7 +82,8 @@ describe('Authentication, Refresh Token Rotation & RBAC', () => {
       completeRes.body.data.linkedBank.simulatedAccountNumber.slice(-4)
     );
     expect(completeRes.body.data.linkedBank.isSimulated).toBe(true);
-    expect(completeRes.body.data.linkedBank.simulatedBankBalance).toBeGreaterThanOrEqual(10000);
+    expect(completeRes.body.data.linkedBank.simulatedBankBalance).toBe(1000);
+    expect(completeRes.body.data.linkedBank.syncWithWallet).toBe(true);
 
     // Link an additional custom bank account after login without accountNumber or IFSC -> both auto-generated
     const secondBank = await request(app)

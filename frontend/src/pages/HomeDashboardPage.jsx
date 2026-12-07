@@ -107,9 +107,10 @@ export default function HomeDashboardPage() {
     }
   }
 
+  const userId = user?.id || user?._id;
   useEffect(() => {
-    if (user?._id) loadDashboard();
-  }, [user?._id]);
+    if (userId) loadDashboard();
+  }, [userId]);
 
   async function handleAddMoney(e) {
     e.preventDefault();
@@ -409,7 +410,7 @@ export default function HomeDashboardPage() {
                   whileHover={reduced ? undefined : { y: -3, scale: 1.03 }}
                   whileTap={reduced ? undefined : { scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 450, damping: 24 }}
-                  className="group flex flex-col items-center rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3 text-center hover:border-[var(--sp-primary)] hover:bg-[var(--sp-surface)] hover:shadow-md"
+                  className="sp-surface group flex flex-col items-center rounded-2xl border border-[var(--sp-border)] p-3 text-center hover:border-[var(--sp-primary)] hover:shadow-md"
                 >
                   <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${action.color}`}>
                     <Icon className="h-5 w-5" />
@@ -452,9 +453,9 @@ export default function HomeDashboardPage() {
                         <stop offset="95%" stopColor={paletteMeta.secondary} stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#334155' : '#E2E8F0'} opacity={0.55} />
-                    <XAxis dataKey="day" tick={{ fontSize: 12, fill: isDark ? '#94A3B8' : '#475569' }} />
-                    <YAxis tick={{ fontSize: 12, fill: isDark ? '#94A3B8' : '#475569' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(9, 9, 11, 0.14)'} opacity={0.7} />
+                    <XAxis dataKey="day" tick={{ fontSize: 12, fill: isDark ? '#D4D4D8' : '#27272A' }} />
+                    <YAxis tick={{ fontSize: 12, fill: isDark ? '#D4D4D8' : '#27272A' }} />
                     <Tooltip
                       formatter={(v) => formatINR(v)}
                       contentStyle={{
@@ -533,7 +534,7 @@ export default function HomeDashboardPage() {
                   onClick={() => navigate('/autopay')}
                   className="shrink-0 font-bold text-[var(--sp-primary-ink)] hover:underline dark:text-[var(--sp-accent-ink)]"
                 >
-                  Add Demo →
+                  Browse Plans →
                 </button>
               </div>
             ) : (
@@ -568,6 +569,10 @@ export default function HomeDashboardPage() {
         </div>
         {loading ? (
           <SkeletonCard lines={4} />
+        ) : recentTxns.length === 0 ? (
+          <p className="py-4 text-xs text-[var(--sp-muted)]">
+            No transactions yet. Send money, pay a bill, or scan a QR to see your ledger activity here.
+          </p>
         ) : (
           <div className="divide-y divide-[var(--sp-border)]">
             {recentTxns.map((t) => (
@@ -630,7 +635,7 @@ export default function HomeDashboardPage() {
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
         >
-          <Card className="w-full max-w-sm" animateIn>
+          <Card className="sp-popover w-full max-w-sm" animateIn>
             <h3 className="text-base font-bold">Add Simulated Money to Wallet</h3>
             <p className="mt-1 text-xs text-[var(--sp-muted)]">
               Credits your simulated SmartPay wallet using double-entry ledger accounting.
@@ -685,7 +690,7 @@ export default function HomeDashboardPage() {
           exit={{ opacity: 0 }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
         >
-          <Card className="w-full max-w-sm" animateIn>
+          <Card className="sp-popover w-full max-w-sm" animateIn>
             <h3 className="text-base font-bold">Link Bank Account (Simulated)</h3>
             <p className="mt-1 text-xs text-[var(--sp-muted)]">
               Select your bank or enter a custom bank name. Never enter real banking passwords or PINs.

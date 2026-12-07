@@ -4,9 +4,13 @@ const { TRANSACTION_CATEGORIES, RISK_LEVELS, TRUST_OPTIONS } = require('../const
 const WORKFLOW_STATES = [
   'DRAFT',
   'REVIEWED',
+  'QR_SCANNED',
+  'PAYMENT_INTENT_CREATED',
+  'PAYMENT_DETAILS_REVIEWED',
   'PIN_VERIFIED',
   'TRUST_REVIEWED',
   'READY_TO_PAY',
+  'READY_TO_CONFIRM',
   'PROCESSING',
   'SUCCESS',
   'FAILED',
@@ -18,6 +22,12 @@ const WORKFLOW_STATES = [
 const paymentIntentSchema = new mongoose.Schema(
   {
     intentRef: { type: String, required: true, unique: true, index: true },
+    flowType: {
+      type: String,
+      enum: ['DIRECT', 'QR_PAYMENT'],
+      default: 'DIRECT',
+      index: true,
+    },
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     recipientUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     recipientType: {
@@ -27,9 +37,9 @@ const paymentIntentSchema = new mongoose.Schema(
     },
     recipientIdentifier: { type: String, required: true, lowercase: true, trim: true },
     recipientName: { type: String, required: true, trim: true },
-    amount: { type: Number, required: true, min: 1 },
+    amount: { type: Number, required: true, min: 0 },
     feeAmount: { type: Number, default: 0, min: 0 },
-    totalPayable: { type: Number, required: true, min: 1 },
+    totalPayable: { type: Number, required: true, min: 0 },
     walletBalanceSnapshot: { type: Number, default: 0 },
     category: {
       type: String,
@@ -39,6 +49,8 @@ const paymentIntentSchema = new mongoose.Schema(
     description: { type: String, trim: true, maxlength: 250, default: '' },
     simulateFailure: { type: Boolean, default: false },
     paymentRequestId: { type: String, default: null },
+    qrToken: { type: String, trim: true, default: null },
+    qrMetadata: { type: mongoose.Schema.Types.Mixed, default: null },
 
     workflowStatus: {
       type: String,

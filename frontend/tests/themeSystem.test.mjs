@@ -32,23 +32,28 @@ function contrastRatio(hex1, hex2) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-test('Exact colour palettes match Royal Violet, Money Green and Sunset Energy specs', () => {
+test('Exact colour palettes match Glassmorphism, Retro Futurism and Sunset Energy specs', () => {
   assert.deepEqual(
-    {
-      primary: COLOR_THEMES['royal-violet'].primary,
-      secondary: COLOR_THEMES['royal-violet'].secondary,
-      accent: COLOR_THEMES['royal-violet'].accent,
-    },
-    { primary: '#4F46E5', secondary: '#7C3AED', accent: '#06B6D4' }
+    Object.keys(COLOR_THEMES),
+    ['glassmorphism', 'retro-futurism', 'sunset-energy']
   );
 
   assert.deepEqual(
     {
-      primary: COLOR_THEMES['money-green'].primary,
-      secondary: COLOR_THEMES['money-green'].secondary,
-      accent: COLOR_THEMES['money-green'].accent,
+      primary: COLOR_THEMES.glassmorphism.primary,
+      secondary: COLOR_THEMES.glassmorphism.secondary,
+      accent: COLOR_THEMES.glassmorphism.accent,
     },
-    { primary: '#047857', secondary: '#10B981', accent: '#FBBF24' }
+    { primary: '#09644f', secondary: '#1e7461', accent: '#a43c27' }
+  );
+
+  assert.deepEqual(
+    {
+      primary: COLOR_THEMES['retro-futurism'].primary,
+      secondary: COLOR_THEMES['retro-futurism'].secondary,
+      accent: COLOR_THEMES['retro-futurism'].accent,
+    },
+    { primary: '#A21CAF', secondary: '#6D28D9', accent: '#06B6D4' }
   );
 
   assert.deepEqual(
@@ -80,9 +85,9 @@ test('applyThemeToDocument updates root dark class, data-theme and data-mode for
     },
   };
 
-  assert.equal(applyThemeToDocument('light', 'money-green'), 'light');
+  assert.equal(applyThemeToDocument('light', 'glassmorphism'), 'light');
   assert.equal(classSet.has('dark'), false);
-  assert.equal(attrs['data-theme'], 'money-green');
+  assert.equal(attrs['data-theme'], 'glassmorphism');
   assert.equal(attrs['data-mode'], 'light');
 
   assert.equal(applyThemeToDocument('dark', 'sunset-energy'), 'dark');
@@ -90,10 +95,16 @@ test('applyThemeToDocument updates root dark class, data-theme and data-mode for
   assert.equal(attrs['data-theme'], 'sunset-energy');
   assert.equal(attrs['data-mode'], 'dark');
 
+  // Removed legacy theme names fall back safely to glassmorphism
+  assert.equal(applyThemeToDocument('light', 'royal-violet'), 'light');
+  assert.equal(attrs['data-theme'], 'glassmorphism');
+  assert.equal(applyThemeToDocument('light', 'glassy-pearl'), 'light');
+  assert.equal(attrs['data-theme'], 'glassmorphism');
+
   // System dark detection
   globalThis.window = { matchMedia: () => ({ matches: true }) };
   assert.equal(resolveMode('system'), 'dark');
-  assert.equal(applyThemeToDocument('system', 'royal-violet'), 'dark');
+  assert.equal(applyThemeToDocument('system', 'retro-futurism'), 'dark');
   assert.equal(classSet.has('dark'), true);
   assert.equal(attrs['data-mode'], 'system');
 
@@ -101,40 +112,48 @@ test('applyThemeToDocument updates root dark class, data-theme and data-mode for
   delete globalThis.document;
 });
 
-test('CSS design tokens include Light #F8FAFC, Dark #0F172A, semantic colors, gradients, and reduced-motion rules', () => {
+test('CSS design tokens include Light #F4F4F5, Dark #09090B, semantic colors, gradients, and reduced-motion rules', () => {
   const css = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/styles/index.css'), 'utf8');
 
-  assert.match(css, /--sp-bg:\s*#F8FAFC/i);
-  assert.match(css, /--sp-bg:\s*#0F172A/i);
-  assert.match(css, /--sp-success:\s*#10B981/i);
-  assert.match(css, /--sp-error:\s*#EF4444/i);
-  assert.match(css, /--sp-warning:\s*#F59E0B/i);
+  assert.match(css, /--sp-bg:\s*#F4F4F5/i);
+  assert.match(css, /--sp-bg:\s*#09090B/i);
+  assert.match(css, /--sp-success:\s*#09644f/i);
+  assert.match(css, /--sp-error:\s*#a43c27/i);
+  assert.match(css, /--sp-warning:\s*#996300/i);
   assert.match(css, /\.sp-header-gradient/);
   assert.match(css, /\.sp-balance-card/);
   assert.match(css, /\.sp-btn-primary/);
+  assert.match(css, /\.sp-checkout-backdrop/);
+  assert.match(css, /\.sp-glass-card/);
+  assert.match(css, /\.sp-glass-summary/);
+  assert.match(css, /\.sp-glass-input/);
+  assert.match(css, /\.sp-glass-teal-card/);
+  assert.match(css, /\.sp-glass-keypad-btn/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });
 
-test('Text and ink variables satisfy WCAG AA (>= 4.5:1) contrast on Light (#F8FAFC/#FFFFFF) and Dark (#0F172A/#1E293B)', () => {
+test('Text and ink variables satisfy WCAG AA (>= 4.5:1) contrast on Light (#F4F4F5/#FFFFFF) and Dark (#09090B)', () => {
   // Base text contrast
-  assert.ok(contrastRatio('#0F172A', '#F8FAFC') >= 4.5, 'Light base text legible');
-  assert.ok(contrastRatio('#475569', '#FFFFFF') >= 4.5, 'Light muted text legible');
-  assert.ok(contrastRatio('#F8FAFC', '#0F172A') >= 4.5, 'Dark base text legible');
-  assert.ok(contrastRatio('#94A3B8', '#1E293B') >= 4.5, 'Dark muted text legible');
+  assert.ok(contrastRatio('#09090B', '#F4F4F5') >= 4.5, 'Light near-black text legible');
+  assert.ok(contrastRatio('#27272A', '#F4F4F5') >= 4.5, 'Light zinc muted text legible');
+  assert.ok(contrastRatio('#FAFAFA', '#09090B') >= 4.5, 'Dark alabaster text legible');
+  assert.ok(contrastRatio('#D4D4D8', '#09090B') >= 4.5, 'Dark silver muted text legible');
 
-  // Theme primary & accent ink contrast on Light cards (#FFFFFF) & Dark cards (#1E293B)
-  const lightInks = ['#4338CA', '#0E7490', '#047857', '#B45309', '#BE185D', '#A16207'];
+  // Theme primary & accent ink contrast on Light (#F4F4F5) & Dark (#09090B)
+  const lightInks = ['#09644f', '#1e7461', '#a43c27', '#996300', '#BE185D', '#854D0E', '#A21CAF'];
   for (const ink of lightInks) {
-    assert.ok(contrastRatio(ink, '#FFFFFF') >= 4.5, `Light ink ${ink} contrast on white >= 4.5`);
+    assert.ok(contrastRatio(ink, '#F4F4F5') >= 4.5, `Light ink ${ink} contrast on light >= 4.5`);
   }
-  const darkInks = ['#A5B4FC', '#22D3EE', '#34D399', '#FBBF24', '#F472B6', '#FACC15'];
+  const darkInks = ['#75dac0', '#ff9177', '#f1be58', '#22D3EE', '#F472B6', '#FACC15', '#E879F9'];
   for (const ink of darkInks) {
-    assert.ok(contrastRatio(ink, '#1E293B') >= 4.5, `Dark ink ${ink} contrast on dark card >= 4.5`);
+    assert.ok(contrastRatio(ink, '#09090B') >= 4.5, `Dark ink ${ink} contrast on black >= 4.5`);
   }
 
-  // White text on primary CTA buttons (Royal Violet #4F46E5, Money Green #047857, Sunset Pink-Orange #BE185D / #DB2777)
-  assert.ok(contrastRatio('#FFFFFF', '#4F46E5') >= 4.5, 'White on Royal Violet button >= 4.5');
-  assert.ok(contrastRatio('#FFFFFF', '#047857') >= 4.5, 'White on Money Green button >= 4.5');
+  // Primary CTA buttons (Black #FAFAFA on #111113 / #09090B, Teal highlight card, Retro Futurism, Sunset)
+  assert.ok(contrastRatio('#FAFAFA', '#111113') >= 4.5, 'White on black primary button >= 4.5');
+  assert.ok(contrastRatio('#FAFAFA', '#09090B') >= 4.5, 'White on dark black primary button >= 4.5');
+  assert.ok(contrastRatio('#FAFAFA', '#08443a') >= 4.5, 'White on Teal highlight card >= 4.5');
+  assert.ok(contrastRatio('#FFFFFF', '#A21CAF') >= 4.5, 'White on Retro Futurism primary button >= 4.5');
   assert.ok(contrastRatio('#FFFFFF', '#DB2777') >= 4.2, 'White on Sunset primary high contrast');
 });
 
@@ -177,7 +196,7 @@ test('themeSlice persists chosen mode (light/dark/system) and palette to localSt
   };
 
   storage.set('smartpay_theme_mode', 'dark');
-  storage.set('smartpay_color_theme', 'money-green');
+  storage.set('smartpay_color_theme', 'retro-futurism');
 
   const rtkUrl = import.meta.resolve('@reduxjs/toolkit');
   const sliceSrc = fs
@@ -189,14 +208,14 @@ test('themeSlice persists chosen mode (light/dark/system) and palette to localSt
     );
 
   const sliceMod = await import(
-    `data:text/javascript;base64,${Buffer.from(sliceSrc).toString('base64')}`
+    `data:text/javascript;base64,${Buffer.from(`${sliceSrc}\n// persist-test`).toString('base64')}`
   );
   const reducer = sliceMod.default;
   const { setThemeMode, cycleThemeMode, setColorTheme } = sliceMod;
 
   let state = reducer(undefined, { type: '@@INIT' });
   assert.equal(state.mode, 'dark');
-  assert.equal(state.palette, 'money-green');
+  assert.equal(state.palette, 'retro-futurism');
 
   state = reducer(state, cycleThemeMode());
   assert.equal(state.mode, 'system');
@@ -246,11 +265,98 @@ test('Mobile viewport keeps bottom nav, inline colour bar, and meta theme-color 
         ? { setAttribute: (k, v) => (metaAttrs[k] = v) }
         : null,
   };
-  applyThemeToDocument('light', 'money-green');
-  assert.equal(metaAttrs.content, '#047857');
+  applyThemeToDocument('light', 'glassmorphism');
+  assert.equal(metaAttrs.content, '#09644f');
+  applyThemeToDocument('light', 'retro-futurism');
+  assert.equal(metaAttrs.content, '#A21CAF');
   applyThemeToDocument('light', 'sunset-energy');
   assert.equal(metaAttrs.content, '#DB2777');
   applyThemeToDocument('dark', 'sunset-energy');
-  assert.equal(metaAttrs.content, '#0F172A');
+  assert.equal(metaAttrs.content, '#09090B');
   delete globalThis.document;
+});
+
+test('Site-wide Glassmorphism system uses bank room photo background with sleek black frosted glass', async () => {
+  const css = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/styles/index.css'), 'utf8');
+  assert.match(css, /--sp-glass-blur:\s*14px/);
+  assert.match(css, /--sp-glass-opacity:\s*0\.26/);
+  assert.match(css, /--sp-glass-opacity:\s*0\.46/);
+  assert.match(css, /--sp-btn-primary-bg:\s*#111113/i);
+  assert.match(css, /--sp-btn-primary-bg:\s*#09090B/i);
+  assert.match(css, /#1e7461/i);
+  assert.match(css, /#08443a/i);
+  assert.match(css, /backdrop-filter:\s*blur\(var\(--sp-glass-blur\)\)/);
+  assert.match(css, /\.sp-popover/);
+  assert.doesNotMatch(css, /glassy-pearl|Glassy/);
+
+  const switcherSrc = fs.readFileSync(
+    path.join(FRONTEND_ROOT, 'src/components/common/ThemeSwitcher.jsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(
+    switcherSrc,
+    /Site Background|Aurora Prism|Soft Frost|Glassmorphism Layer|Frost Blur|Card Opacity|Glassmorphism Material/
+  );
+
+  const motionSrc = fs.readFileSync(
+    path.join(FRONTEND_ROOT, 'src/components/common/MotionPrimitives.jsx'),
+    'utf8'
+  );
+  assert.match(motionSrc, /BANK_ROOM_BACKDROP_URL/);
+  assert.match(motionSrc, /diagonalOverlay/);
+  assert.equal(fs.existsSync(path.join(FRONTEND_ROOT, 'public/images/bank-room-bg.jpg')), true);
+
+  const layoutSrc = fs.readFileSync(
+    path.join(FRONTEND_ROOT, 'src/layouts/DashboardLayout.jsx'),
+    'utf8'
+  );
+  const autoPaySrc = fs.readFileSync(
+    path.join(FRONTEND_ROOT, 'src/pages/AutoPayPage.jsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(layoutSrc, /Glassmorphism|Glassy/);
+  assert.doesNotMatch(autoPaySrc, /Glassy/);
+
+  const storage = new Map([
+    ['smartpay_site_glass', '{"blur":32,"opacity":0.62}'],
+    ['smartpay_bg_style', 'mesh'],
+  ]);
+  globalThis.localStorage = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  };
+  globalThis.window = { matchMedia: () => ({ matches: false }) };
+  const attrs = {};
+  globalThis.document = {
+    documentElement: {
+      classList: { toggle: () => {} },
+      setAttribute: (k, v) => {
+        attrs[k] = v;
+      },
+    },
+  };
+
+  const rtkUrl = import.meta.resolve('@reduxjs/toolkit');
+  const sliceSrc = fs
+    .readFileSync(path.join(FRONTEND_ROOT, 'src/store/slices/themeSlice.js'), 'utf8')
+    .replace("from '@reduxjs/toolkit';", `from '${rtkUrl}';`)
+    .replace(
+      "from '../../utils/themes';",
+      `from 'data:text/javascript;base64,${Buffer.from(themesSource).toString('base64')}';`
+    );
+
+  const sliceMod = await import(
+    `data:text/javascript;base64,${Buffer.from(`${sliceSrc}\n// glassmorphism-test`).toString('base64')}`
+  );
+  const reducer = sliceMod.default;
+  const state = reducer(undefined, { type: '@@INIT' });
+  assert.equal(state.palette, 'glassmorphism');
+  assert.equal(attrs['data-theme'], 'glassmorphism');
+  assert.equal(storage.has('smartpay_site_glass'), false);
+  assert.equal(storage.has('smartpay_bg_style'), false);
+
+  delete globalThis.window;
+  delete globalThis.document;
+  delete globalThis.localStorage;
 });

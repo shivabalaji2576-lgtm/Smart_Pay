@@ -81,12 +81,13 @@ export default function AnalyticsPage() {
     loadAll();
   }
 
-  const axisTickColor = isDark ? '#94A3B8' : '#475569';
-  const gridStrokeColor = isDark ? '#334155' : '#E2E8F0';
+  const axisTickColor = isDark ? '#D4D4D8' : '#27272A';
+  const gridStrokeColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(9, 9, 11, 0.14)';
   const tooltipStyle = {
     backgroundColor: 'var(--sp-surface)',
     borderColor: 'var(--sp-border)',
-    borderRadius: '12px',
+    borderRadius: '14px',
+    backdropFilter: 'blur(14px)',
     color: 'var(--sp-text)',
     fontSize: '12px',
   };
@@ -144,7 +145,7 @@ export default function AnalyticsPage() {
                     <Bar
                       dataKey="income"
                       name="Incoming"
-                      fill={paletteMeta.secondary}
+                      fill={paletteMeta.primary}
                       radius={[6, 6, 0, 0]}
                       isAnimationActive={!reduced}
                       animationDuration={750}
@@ -152,7 +153,7 @@ export default function AnalyticsPage() {
                     <Bar
                       dataKey="expense"
                       name="Outgoing"
-                      fill={paletteMeta.primary}
+                      fill={paletteMeta.accent}
                       radius={[6, 6, 0, 0]}
                       isAnimationActive={!reduced}
                       animationDuration={750}

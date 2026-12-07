@@ -12,7 +12,7 @@ import {
   StaggerItem,
   SuccessCheckWithConfetti,
 } from '../components/common/MotionPrimitives';
-import { Card, Badge, SkeletonCard } from '../components/common/UI';
+import { Card, Badge, CheckoutStage, SkeletonCard } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR, formatDateTime } from '../utils/format';
 
@@ -81,14 +81,15 @@ export default function SendMoneyResultPage() {
   const isPending = !isSuccess && !isFailed;
 
   return (
-    <StaggerContainer className="mx-auto max-w-3xl space-y-5">
+    <CheckoutStage>
+    <StaggerContainer className="space-y-5">
       <StaggerItem>
         <PaymentProgressBar currentStep={6} />
       </StaggerItem>
 
       <StaggerItem>
         <FailureShakeEffect shakeKey={isFailed ? transaction._id : 0}>
-          <Card className="mx-auto max-w-md space-y-5" padding="p-7">
+          <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
             <div className="flex flex-col items-center text-center">
               {isSuccess ? (
                 <SuccessCheckWithConfetti size={64} />
@@ -113,7 +114,7 @@ export default function SendMoneyResultPage() {
               </div>
             </div>
 
-            <div className="space-y-2.5 rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-4 text-xs">
+            <div className="sp-glass-summary space-y-2.5 rounded-2xl p-4 text-xs">
               <div className="flex justify-between gap-2">
                 <span className="text-[var(--sp-muted)]">Recipient Name</span>
                 <span className="text-right font-bold">{transaction.recipientName}</span>
@@ -203,5 +204,6 @@ export default function SendMoneyResultPage() {
         </FailureShakeEffect>
       </StaggerItem>
     </StaggerContainer>
+    </CheckoutStage>
   );
 }

@@ -90,9 +90,32 @@ const qrVerificationLogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const generatedQrSchema = new mongoose.Schema(
+  {
+    qrToken: { type: String, required: true, unique: true, index: true },
+    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    destination: { type: String, required: true, lowercase: true, trim: true },
+    recipientName: { type: String, default: '' },
+    amount: { type: Number, default: null },
+    note: { type: String, default: '' },
+    status: {
+      type: String,
+      enum: ['ACTIVE', 'INVALIDATED', 'EXPIRED'],
+      default: 'ACTIVE',
+      index: true,
+    },
+    paidTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction', default: null },
+    paidByUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    usedAt: { type: Date, default: null },
+    expiresAt: { type: Date, default: null },
+  },
+  { timestamps: true }
+);
+
 module.exports = {
   FraudReport: mongoose.model('FraudReport', fraudReportSchema),
   RecipientRiskAssessment: mongoose.model('RecipientRiskAssessment', recipientRiskAssessmentSchema),
   KnownRiskIdentifier: mongoose.model('KnownRiskIdentifier', knownRiskIdentifierSchema),
   QrVerificationLog: mongoose.model('QrVerificationLog', qrVerificationLogSchema),
+  GeneratedQr: mongoose.model('GeneratedQr', generatedQrSchema),
 };

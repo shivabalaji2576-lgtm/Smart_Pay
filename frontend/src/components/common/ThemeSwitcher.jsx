@@ -22,7 +22,7 @@ export function InlineMobileThemeBar({ compact = false }) {
       <div className="flex items-center gap-1.5">
         <Palette className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--sp-primary-ink)' }} />
         {!compact && <span className="text-[11px] font-bold text-[var(--sp-muted)]">Colours:</span>}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {COLOR_THEME_LIST.map((theme) => {
             const active = palette === theme.id;
             return (
@@ -40,7 +40,13 @@ export function InlineMobileThemeBar({ compact = false }) {
                   className="h-2.5 w-2.5 rounded-full"
                   style={{ background: theme.gradientPreview }}
                 />
-                <span>{theme.name.split(' ')[1] || theme.name}</span>
+                <span>
+                  {theme.id === 'retro-futurism'
+                    ? 'Retro'
+                    : theme.id === 'glassmorphism'
+                    ? 'Liquid'
+                    : theme.name.split(' ')[1] || theme.name}
+                </span>
               </button>
             );
           })}
@@ -108,9 +114,9 @@ export function ThemeSwitcher({ compact = false, align = 'right' }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.96 }}
             transition={{ duration: reduced ? 0.08 : 0.18, ease: 'easeOut' }}
-            className={`sp-surface absolute ${
+            className={`sp-surface sp-popover absolute ${
               align === 'left' ? 'left-0' : 'right-0'
-            } top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-4 shadow-2xl`}
+            } top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--sp-border)] p-4 shadow-2xl`}
           >
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--sp-muted)]">

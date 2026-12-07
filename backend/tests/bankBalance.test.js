@@ -231,7 +231,34 @@ describe('Check Bank Balance (UPI Provider Gateway Architecture & Demo Mode)', (
       });
     expect(validPin.status).toBe(200);
     expect(validPin.body.data.enquiry.status).toBe('COMPLETED');
-    expect(typeof validPin.body.data.enquiry.returnedBalance).toBe('number');
+    expect(validPin.body.data.enquiry.returnedBalance).toBe(1000);
     expect(validPin.body.data.enquiry.simulatedWalletBalance).toBe(1000);
+
+    // Send ₹250 and confirm Check Bank Balance reflects ₹750 identically
+    const sendRes = await request(app)
+      .post('/api/wallet/transfer')
+      .set('Authorization', `Bearer ${newToken}`)
+      .send({
+        recipientIdentifier: 'priya3211@smartpay',
+        amount: 250,
+        trustSelection: 'I_TRUST',
+      });
+    expect(sendRes.status).toBe(201);
+    expect(sendRes.body.data.wallet.balance).toBe(750);
+
+    const initAfterSend = await request(app)
+      .post('/api/bank-balance/enquiries')
+      .set('Authorization', `Bearer ${newToken}`)
+      .send({ linkedBankAccountId: bankId });
+    const checkAfterSend = await request(app)
+      .post(`/api/bank-balance/enquiries/${initAfterSend.body.data.enquiry.id}/verify-simulated-pin`)
+      .set('Authorization', `Bearer ${newToken}`)
+      .send({
+        providerSessionToken: initAfterSend.body.data.providerAuthSession.providerSessionToken,
+        simulatedSmartPayPin: '2468',
+      });
+    expect(checkAfterSend.status).toBe(200);
+    expect(checkAfterSend.body.data.enquiry.returnedBalance).toBe(750);
+    expect(checkAfterSend.body.data.enquiry.simulatedWalletBalance).toBe(750);
   });
 });

@@ -40,9 +40,10 @@ const userSchema = new mongoose.Schema(
       index: true,
     },
     passwordHash: { type: String, required: true, select: false },
-    // Simulated SmartPay 4-digit transaction PIN (Argon2id hashed; never an actual bank UPI PIN)
+    // Simulated SmartPay transaction PIN (4 or 6 digits, Argon2id hashed; never an actual bank UPI PIN)
     transactionPinHash: { type: String, select: false, default: null },
     hasTransactionPin: { type: Boolean, default: false },
+    transactionPinLength: { type: Number, enum: [4, 6], default: 6 },
     pinFailedAttempts: { type: Number, default: 0 },
     pinLockUntil: { type: Date, default: null },
     profileImage: { type: String, default: '' },

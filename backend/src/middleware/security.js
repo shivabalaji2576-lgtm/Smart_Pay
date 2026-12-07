@@ -75,6 +75,18 @@ const authRateLimiter = rateLimit({
   },
 });
 
+const pinRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.nodeEnv === 'test' ? 500 : 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    code: 'PIN_RATE_LIMIT_EXCEEDED',
+    message: 'Too many transaction PIN attempts. Please wait before trying again.',
+  },
+});
+
 function notFoundHandler(req, _res, next) {
   next(new ApiError(404, `Route not found: ${req.method} ${req.originalUrl}`, 'NOT_FOUND'));
 }
@@ -126,6 +138,7 @@ module.exports = {
   sanitizeRequest,
   apiRateLimiter,
   authRateLimiter,
+  pinRateLimiter,
   notFoundHandler,
   errorHandler,
 };

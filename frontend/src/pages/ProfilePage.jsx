@@ -50,7 +50,7 @@ export default function ProfilePage() {
     if (user?.fullName) {
       setFullName(user.fullName);
     }
-  }, [user?._id, user?.fullName]);
+  }, [user?.id, user?._id, user?.fullName]);
 
   useEffect(() => {
     loadSecurityData();

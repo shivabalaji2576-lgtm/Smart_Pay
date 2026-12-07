@@ -59,6 +59,12 @@ export function useSocketNotifications() {
       }
     });
 
+    socket.on('qr:invalidated', (payload) => {
+      if (typeof window !== 'undefined' && payload) {
+        window.dispatchEvent(new CustomEvent('smartpay:qr-invalidated', { detail: payload }));
+      }
+    });
+
     return () => {
       socket.disconnect();
     };

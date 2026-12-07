@@ -17,6 +17,7 @@ const {
 const ApiError = require('../utils/ApiError');
 const { generateReference, formatMoney } = require('../utils/helpers');
 const { debitWalletWithLedger } = require('./walletService');
+const { verifyUserTransactionPin } = require('./pinService');
 const { createAndDispatchNotification } = require('./notificationService');
 const { logAudit } = require('./auditService');
 
@@ -55,6 +56,7 @@ async function submitRecharge({
   idempotencyKey,
   simulateFailure = false,
   saveBiller = false,
+  transactionPin,
 }) {
   const validCustomer = validateCustomerIdentifier(category, customerNumber);
   const provider = await ServiceProvider.findOne({ code: providerCode.toUpperCase(), isActive: true });
@@ -84,6 +86,14 @@ async function submitRecharge({
       return { deduplicated: true, transaction: existingTxn, recharge: existingRecharge };
     }
   }
+
+  await verifyUserTransactionPin({
+    userId: user._id,
+    pin: transactionPin,
+    required: false,
+    actionType: 'RECHARGE_PIN_FAILED',
+    targetType: 'RechargeTransaction',
+  });
 
   if (simulateFailure) {
     const failedTxn = await Transaction.create({
@@ -247,6 +257,7 @@ async function payBill({
   idempotencyKey,
   billDetails = {},
   saveBiller = false,
+  transactionPin,
 }) {
   if (idempotencyKey) {
     const existingTxn = await Transaction.findOne({ userId: user._id, idempotencyKey });
@@ -277,6 +288,15 @@ async function payBill({
   if (!Number.isFinite(finalAmount) || finalAmount <= 0) {
     throw new ApiError(400, 'Bill amount must be greater than zero.', 'INVALID_AMOUNT');
   }
+
+  await verifyUserTransactionPin({
+    userId: user._id,
+    pin: transactionPin,
+    required: false,
+    actionType: 'BILL_PAYMENT_PIN_FAILED',
+    targetType: 'BillPayment',
+    targetId: bill?._id || null,
+  });
 
   const result = await withOptionalTransaction(async (session) => {
     const debit = await debitWalletWithLedger({

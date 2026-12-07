@@ -11,6 +11,16 @@ const MODE_STORAGE_KEY = 'smartpay_theme_mode';
 const LEGACY_MODE_KEY = 'smartpay_theme';
 const PALETTE_STORAGE_KEY = 'smartpay_color_theme';
 
+// Clear deprecated site glass/backdrop overrides if previously saved
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem('smartpay_site_glass');
+    localStorage.removeItem('smartpay_bg_style');
+  }
+} catch {
+  // ignore storage errors
+}
+
 function readInitialMode() {
   try {
     const saved = localStorage.getItem(MODE_STORAGE_KEY) || localStorage.getItem(LEGACY_MODE_KEY);

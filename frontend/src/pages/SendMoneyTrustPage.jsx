@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { AlertTriangle, ShieldAlert, ArrowRight, Home, XCircle } from 'lucide-react';
 import api from '../services/api';
-import { Card, Badge } from '../components/common/UI';
+import { Card, Badge, CheckoutStage } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR } from '../utils/format';
 
@@ -164,10 +164,10 @@ export default function SendMoneyTrustPage() {
   const isHighRisk = intent.riskLevel === 'HIGH_RISK' || intent.mandatoryBlocked;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <CheckoutStage>
       <PaymentProgressBar currentStep={4} />
 
-      <Card className="mx-auto max-w-lg space-y-5" padding="p-6">
+      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-6">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
@@ -192,7 +192,7 @@ export default function SendMoneyTrustPage() {
         </div>
 
         {/* Recipient & Risk Information */}
-        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-700 dark:bg-slate-800/60">
+        <div className="sp-glass-summary rounded-2xl p-4 text-xs">
           <div className="flex items-center justify-between gap-2">
             <div>
               <p className="text-sm font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</p>
@@ -332,6 +332,6 @@ export default function SendMoneyTrustPage() {
           </form>
         )}
       </Card>
-    </div>
+    </CheckoutStage>
   );
 }

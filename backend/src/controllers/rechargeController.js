@@ -37,6 +37,7 @@ async function submitRecharge(req, res) {
     idempotencyKey,
     simulateFailure: Boolean(req.body.simulateFailure),
     saveBiller: Boolean(req.body.saveBiller),
+    transactionPin: req.body.transactionPin,
   });
 
   res.status(result.failed || result.deduplicated ? 200 : 201).json({

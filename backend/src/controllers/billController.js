@@ -34,6 +34,7 @@ async function payBill(req, res) {
     idempotencyKey,
     billDetails: req.body.billDetails,
     saveBiller: Boolean(req.body.saveBiller),
+    transactionPin: req.body.transactionPin,
   });
 
   res.status(result.deduplicated ? 200 : 201).json({

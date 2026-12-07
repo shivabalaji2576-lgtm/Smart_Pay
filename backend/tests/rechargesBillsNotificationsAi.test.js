@@ -178,4 +178,88 @@ describe('Recharges, Bills, Notifications (Real-time Socket.IO) & AI Assistant',
     expect(execAttempt.status).toBe(200);
     expect(execAttempt.body.data.reply.toLowerCase()).toContain('cannot independently execute');
   });
+
+  test('Configured transaction PIN is required before deducting balance for recharges and bills', async () => {
+    const plan = await RechargePlan.findOne({ planCode: 'AW-299' });
+
+    const setPin = await request(app)
+      .post('/api/users/transaction-pin')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ pin: '5678' });
+    expect(setPin.status).toBe(200);
+
+    const balStart = (await Wallet.findOne({ userId: aaravUser._id })).balance;
+
+    // Missing PIN -> 400 PIN_REQUIRED, balance unchanged
+    const noPinRecharge = await request(app)
+      .post('/api/recharges/submit')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        category: 'MOBILE_PREPAID',
+        providerCode: 'AIRTELWAVE',
+        customerNumber: '9876543210',
+        planId: plan._id,
+      });
+    expect(noPinRecharge.status).toBe(400);
+    expect(noPinRecharge.body.code).toBe('PIN_REQUIRED');
+    expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(balStart);
+
+    // Wrong PIN -> 401 INVALID_TRANSACTION_PIN, balance unchanged
+    const badPinRecharge = await request(app)
+      .post('/api/recharges/submit')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        category: 'MOBILE_PREPAID',
+        providerCode: 'AIRTELWAVE',
+        customerNumber: '9876543210',
+        planId: plan._id,
+        transactionPin: '0000',
+      });
+    expect(badPinRecharge.status).toBe(401);
+    expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(balStart);
+
+    // Correct PIN -> 201 and balance deducted cleanly
+    const okRecharge = await request(app)
+      .post('/api/recharges/submit')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .set('Idempotency-Key', 'RCH-PIN-OK-1')
+      .send({
+        category: 'MOBILE_PREPAID',
+        providerCode: 'AIRTELWAVE',
+        customerNumber: '9876543210',
+        planId: plan._id,
+        transactionPin: '5678',
+      });
+    expect(okRecharge.status).toBe(201);
+    const balAfterRecharge = (await Wallet.findOne({ userId: aaravUser._id })).balance;
+    expect(balAfterRecharge).toBe(balStart - plan.amount);
+
+    // Bill payment rejects wrong PIN and deducts only on valid PIN
+    const badPinBill = await request(app)
+      .post('/api/bills/pay')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        category: 'ELECTRICITY',
+        providerCode: 'METROGRID_ELEC',
+        consumerNumber: 'EL-9900112',
+        amount: 220,
+        transactionPin: '1111',
+      });
+    expect(badPinBill.status).toBe(401);
+    expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(balAfterRecharge);
+
+    const okPinBill = await request(app)
+      .post('/api/bills/pay')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .set('Idempotency-Key', 'BILL-PIN-OK-1')
+      .send({
+        category: 'ELECTRICITY',
+        providerCode: 'METROGRID_ELEC',
+        consumerNumber: 'EL-9900112',
+        amount: 220,
+        transactionPin: '5678',
+      });
+    expect(okPinBill.status).toBe(201);
+    expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(balAfterRecharge - 220);
+  });
 });

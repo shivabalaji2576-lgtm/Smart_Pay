@@ -48,6 +48,7 @@ function signRefreshToken(user, sessionId, familyId) {
 function sanitizeUser(user) {
   return {
     id: user._id,
+    _id: user._id,
     fullName: user.fullName,
     email: user.email,
     mobile: user.mobile,
@@ -57,6 +58,9 @@ function sanitizeUser(user) {
     profileImage: user.profileImage,
     isVerified: user.isVerified,
     hasTransactionPin: Boolean(user.hasTransactionPin),
+    transactionPinLength: user.hasTransactionPin
+      ? user.transactionPinLength || 4
+      : user.transactionPinLength || 6,
     status: user.status,
     themePreference: user.themePreference,
     createdAt: user.createdAt,
@@ -115,8 +119,11 @@ async function registerUser(payload, meta = {}) {
 
   const passwordHash = await argon2.hash(payload.password, { type: argon2.argon2id });
   const transactionPinHash = payload.transactionPin
-    ? await argon2.hash(payload.transactionPin, { type: argon2.argon2id })
+    ? await argon2.hash(String(payload.transactionPin).trim(), { type: argon2.argon2id })
     : null;
+  const transactionPinLength = payload.transactionPin
+    ? String(payload.transactionPin).trim().length
+    : 6;
   const otp = generateOtp();
   const otpHash = hashToken(otp);
 
@@ -130,6 +137,7 @@ async function registerUser(payload, meta = {}) {
     passwordHash,
     transactionPinHash,
     hasTransactionPin: Boolean(transactionPinHash),
+    transactionPinLength,
     isVerified: false,
     otpHash,
     otpExpiresAt: new Date(Date.now() + 10 * 60 * 1000),
@@ -874,8 +882,11 @@ async function provisionOnboardedAccount(pending, data, meta = {}) {
   const rawPassword = data.password || crypto.randomBytes(24).toString('hex');
   const passwordHash = await argon2.hash(rawPassword, { type: argon2.argon2id });
   const transactionPinHash = data.transactionPin
-    ? await argon2.hash(data.transactionPin, { type: argon2.argon2id })
+    ? await argon2.hash(String(data.transactionPin).trim(), { type: argon2.argon2id })
     : null;
+  const transactionPinLength = data.transactionPin
+    ? String(data.transactionPin).trim().length
+    : 6;
 
   const user = await User.create({
     fullName: data.fullName,
@@ -887,7 +898,14 @@ async function provisionOnboardedAccount(pending, data, meta = {}) {
     passwordHash,
     transactionPinHash,
     hasTransactionPin: Boolean(transactionPinHash),
+    transactionPinLength,
     isVerified: true,
+  });
+
+  const wallet = await Wallet.create({
+    userId: user._id,
+    balance: 1000, // Simulated SmartPay starter balance shared with primary linked bank
+    currency: 'INR',
   });
 
   const linkedBank = await LinkedBankAccount.create({
@@ -897,15 +915,10 @@ async function provisionOnboardedAccount(pending, data, meta = {}) {
     accountLast4: data.accountLast4,
     simulatedAccountNumber: data.simulatedAccountNumber,
     accountHolderName: data.fullName,
-    simulatedBankBalance: data.simulatedBankBalance,
+    simulatedBankBalance: wallet.balance,
     isPrimary: true,
     isSimulated: true,
-  });
-
-  const wallet = await Wallet.create({
-    userId: user._id,
-    balance: 1000, // Simulated SmartPay wallet starter balance
-    currency: 'INR',
+    syncWithWallet: true,
   });
 
   await NotificationPreference.create({ userId: user._id });
@@ -1213,7 +1226,12 @@ async function verifyUnifiedMobileOtp(mobileRaw, otp, meta = {}) {
   const bankName = 'State Bank of India';
   const generatedAccountNumber = await generateUniqueSimulatedAccountNumber();
   const accountLast4 = generatedAccountNumber.slice(-4);
-  const simulatedBankBalance = computeSimulatedBankBalance(bankName, accountLast4);
+
+  const wallet = await Wallet.create({
+    userId: user._id,
+    balance: 1000,
+    currency: 'INR',
+  });
 
   const linkedBank = await LinkedBankAccount.create({
     userId: user._id,
@@ -1222,15 +1240,10 @@ async function verifyUnifiedMobileOtp(mobileRaw, otp, meta = {}) {
     accountLast4,
     simulatedAccountNumber: generatedAccountNumber,
     accountHolderName: displayName,
-    simulatedBankBalance,
+    simulatedBankBalance: wallet.balance,
     isPrimary: true,
     isSimulated: true,
-  });
-
-  const wallet = await Wallet.create({
-    userId: user._id,
-    balance: 1000,
-    currency: 'INR',
+    syncWithWallet: true,
   });
 
   await NotificationPreference.create({ userId: user._id });

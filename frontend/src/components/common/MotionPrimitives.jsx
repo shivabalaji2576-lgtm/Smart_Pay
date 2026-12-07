@@ -9,6 +9,8 @@ import {
 } from 'framer-motion';
 import { ShieldCheck, XCircle, AlertCircle, Clock, ServerCrash } from 'lucide-react';
 import { formatINR } from '../../utils/format';
+import { useSmartPayTheme } from '../../hooks/useSmartPayTheme';
+import { BANK_ROOM_BACKDROP_URL } from '../../utils/themes';
 
 export function MotionRoot({ children }) {
   return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
@@ -28,7 +30,7 @@ export function SplashScreen({ visible = true, subtitle = 'Initializing Secure W
           initial={{ opacity: 1 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: reduced ? 0.1 : 0.28, ease: 'easeOut' } }}
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center sp-ambient-gradient"
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/55 backdrop-blur-xl"
         >
           <div className="relative flex flex-col items-center">
             {!reduced && (
@@ -93,24 +95,73 @@ export function SplashScreen({ visible = true, subtitle = 'Initializing Secure W
  */
 export function AmbientBackground() {
   const reduced = useReducedMotion();
+  const { palette, isDark } = useSmartPayTheme();
+  const [imageFailed, setImageFailed] = useState(false);
+
+  const photoFilter = isDark
+    ? 'saturate(0.88) brightness(0.82)'
+    : 'sepia(0.05) saturate(0.92) brightness(0.98)';
+
+  const diagonalOverlay = (() => {
+    if (palette === 'retro-futurism') {
+      return isDark
+        ? 'linear-gradient(135deg, rgba(16, 8, 28, 0.42) 0%, rgba(44, 16, 62, 0.3) 50%, rgba(8, 26, 38, 0.44) 100%)'
+        : 'linear-gradient(135deg, rgba(162, 28, 175, 0.08) 0%, rgba(109, 40, 217, 0.05) 50%, rgba(6, 182, 212, 0.08) 100%)';
+    }
+    if (palette === 'sunset-energy') {
+      return isDark
+        ? 'linear-gradient(135deg, rgba(32, 10, 16, 0.42) 0%, rgba(58, 24, 14, 0.3) 50%, rgba(14, 10, 12, 0.44) 100%)'
+        : 'linear-gradient(135deg, rgba(219, 39, 119, 0.07) 0%, rgba(249, 115, 22, 0.08) 52%, rgba(24, 24, 27, 0.09) 100%)';
+    }
+    return isDark
+      ? 'linear-gradient(135deg, rgba(9, 9, 11, 0.3) 0%, rgba(14, 14, 18, 0.18) 50%, rgba(5, 5, 8, 0.36) 100%)'
+      : 'linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(9, 9, 11, 0.08) 100%)';
+  })();
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden sp-ambient-gradient"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--sp-bg)]"
     >
+      {!imageFailed && (
+        <img
+          src={BANK_ROOM_BACKDROP_URL}
+          alt=""
+          onError={() => setImageFailed(true)}
+          className="absolute inset-0 h-full w-full scale-[1.01] object-cover object-[center_50%] transition-all duration-500"
+          style={{ filter: photoFilter }}
+        />
+      )}
+
+      <div
+        className="absolute inset-0 transition-all duration-500"
+        style={{ background: diagonalOverlay }}
+      />
+
+      {palette === 'retro-futurism' && (
+        <div
+          className="absolute inset-0 opacity-20 dark:opacity-28"
+          style={{
+            backgroundImage:
+              'linear-gradient(to right, rgba(6, 182, 212, 0.14) 1px, transparent 1px), linear-gradient(to bottom, rgba(162, 28, 175, 0.14) 1px, transparent 1px)',
+            backgroundSize: '42px 42px',
+          }}
+        />
+      )}
+
+      {/* Subtle ambient warmth orbs */}
       <motion.div
         animate={
           reduced
             ? undefined
             : {
-                x: [0, 36, -18, 0],
-                y: [0, -28, 22, 0],
-                scale: [1, 1.08, 0.96, 1],
+                x: [0, 32, -16, 0],
+                y: [0, -24, 18, 0],
+                scale: [1, 1.06, 0.96, 1],
               }
         }
-        transition={{ duration: 20, repeat: Infinity, ease: 'easeInOut' }}
-        className="absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-35 blur-3xl dark:opacity-25"
+        transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-20 blur-3xl dark:opacity-18"
         style={{ background: 'var(--sp-primary)' }}
       />
       <motion.div
@@ -118,27 +169,13 @@ export function AmbientBackground() {
           reduced
             ? undefined
             : {
-                x: [0, -40, 20, 0],
-                y: [0, 30, -24, 0],
-                scale: [1, 0.94, 1.08, 1],
+                x: [0, -36, 18, 0],
+                y: [0, 26, -20, 0],
+                scale: [1, 0.95, 1.08, 1],
               }
         }
-        transition={{ duration: 24, repeat: Infinity, ease: 'easeInOut' }}
-        className="absolute -right-24 top-1/4 h-96 w-96 rounded-full opacity-25 blur-3xl dark:opacity-20"
-        style={{ background: 'var(--sp-secondary)' }}
-      />
-      <motion.div
-        animate={
-          reduced
-            ? undefined
-            : {
-                x: [0, 26, -30, 0],
-                y: [0, -24, 18, 0],
-                scale: [1, 1.1, 0.95, 1],
-              }
-        }
-        transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
-        className="absolute -bottom-28 left-1/3 h-80 w-80 rounded-full opacity-25 blur-3xl dark:opacity-20"
+        transition={{ duration: 26, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute -bottom-28 right-1/4 h-96 w-96 rounded-full opacity-18 blur-3xl dark:opacity-16"
         style={{ background: 'var(--sp-accent)' }}
       />
     </div>

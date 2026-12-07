@@ -19,7 +19,7 @@ const registerSchema = z.object({
   transactionPin: z
     .string()
     .trim()
-    .regex(/^\d{4}$/, 'Simulated SmartPay transaction PIN must be 4 digits')
+    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay transaction PIN must be 4 or 6 digits')
     .optional(),
   accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
   businessName: z.string().trim().max(120).optional(),
@@ -79,7 +79,7 @@ const mobileSignupCompleteBankSchema = z.object({
   transactionPin: z
     .string()
     .trim()
-    .regex(/^\d{4}$/, 'Simulated SmartPay transaction PIN must be 4 digits')
+    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay transaction PIN must be 4 or 6 digits')
     .optional(),
   accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
   businessName: z.string().trim().max(120).optional(),
@@ -127,7 +127,10 @@ const signupBankSchema = z.object({
 
 const signupCompletePinSchema = z.object({
   onboardingToken: z.string().trim().min(20, 'Invalid onboarding session'),
-  transactionPin: z.string().trim().regex(/^\d{4}$/, 'Simulated SmartPay PIN must be 4 digits'),
+  transactionPin: z
+    .string()
+    .trim()
+    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay PIN must be 4 or 6 digits'),
 });
 
 module.exports = {

@@ -2,8 +2,9 @@ const { retryFailedDeliveries } = require('../services/notificationService');
 const { BillPayment } = require('../models/RechargeAndBill');
 const { Subscription } = require('../models/Subscription');
 const { Notification } = require('../models/Notification');
-const { NOTIFICATION_CATEGORIES, SUBSCRIPTION_STATUSES } = require('../constants');
+const { NOTIFICATION_CATEGORIES, SUBSCRIPTION_STATUSES, MANDATE_STATUSES } = require('../constants');
 const { createAndDispatchNotification } = require('../services/notificationService');
+const { processDueAutoPayInstructions } = require('../services/subscriptionService');
 const { logger } = require('../config/logger');
 
 let intervalHandle = null;
@@ -44,13 +45,19 @@ async function runPeriodicMaintenance() {
       }
     }
 
-    // Upcoming subscription renewal reminders
+    // Upcoming subscription pre-debit reminders honoring notifyBeforeDays
     const upcomingSubs = await Subscription.find({
       status: SUBSCRIPTION_STATUSES.ACTIVE,
-      nextRenewalDate: { $gte: now, $lte: soon },
-    }).limit(20);
+      mandateStatus: MANDATE_STATUSES.AUTHORIZED,
+      nextRenewalDate: { $gt: now, $lte: new Date(Date.now() + 14 * 86400000) },
+    }).limit(30);
 
     for (const sub of upcomingSubs) {
+      const notifyDays = Number.isFinite(sub.notifyBeforeDays) ? sub.notifyBeforeDays : 2;
+      if (notifyDays <= 0) continue;
+      const reminderWindowEnd = new Date(Date.now() + notifyDays * 86400000);
+      if (sub.nextRenewalDate > reminderWindowEnd) continue;
+
       const recent = await Notification.findOne({
         userId: sub.userId,
         type: 'SUBSCRIPTION_RENEWAL_UPCOMING',
@@ -62,8 +69,8 @@ async function runPeriodicMaintenance() {
           userId: sub.userId,
           type: 'SUBSCRIPTION_RENEWAL_UPCOMING',
           category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
-          title: `Upcoming Renewal: ${sub.name}`,
-          message: `${sub.name} (₹${sub.amount}) is scheduled to renew on ${new Date(
+          title: `Pre-Debit AutoPay Alert: ${sub.name}`,
+          message: `${sub.name} (₹${sub.amount}) will run via ${sub.instructionMode.replace(/_/g, ' ').toLowerCase()} on ${new Date(
             sub.nextRenewalDate
           ).toLocaleDateString('en-IN')}.`,
           relatedEntityId: sub._id,
@@ -72,6 +79,9 @@ async function runPeriodicMaintenance() {
         });
       }
     }
+
+    // Execute due AutoPay standing instructions
+    await processDueAutoPayInstructions();
   } catch (err) {
     logger.warn('Background scheduler tick warning', { error: err.message });
   }

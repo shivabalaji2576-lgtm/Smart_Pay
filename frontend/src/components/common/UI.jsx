@@ -36,9 +36,19 @@ export function SmartPayLogo({ compact = false, animateLogo = false }) {
   );
 }
 
-export function Card({ children, className = '', padding = 'p-5', animateIn = false }) {
+export function Card({
+  children,
+  className = '',
+  padding = 'p-5',
+  animateIn = false,
+  variant = 'default',
+}) {
   const reduced = useReducedMotion();
-  const baseClass = `sp-card rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] text-[var(--sp-text)] shadow-sm ${padding} ${className}`;
+  const surfaceClass =
+    variant === 'glass'
+      ? 'sp-glass-card rounded-3xl text-[var(--sp-text)]'
+      : 'sp-card rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] text-[var(--sp-text)] shadow-sm';
+  const baseClass = `${surfaceClass} ${padding} ${className}`;
 
   if (animateIn) {
     return (
@@ -56,46 +66,84 @@ export function Card({ children, className = '', padding = 'p-5', animateIn = fa
   return <div className={baseClass}>{children}</div>;
 }
 
+/**
+ * Ambient glow stage behind Glassmorphism checkout cards so frosted surfaces refract color cleanly.
+ */
+export function CheckoutStage({ children, className = 'mx-auto max-w-4xl space-y-5' }) {
+  return (
+    <div className={`sp-checkout-backdrop relative overflow-hidden rounded-[2rem] p-4 sm:p-6 ${className}`}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-12 left-10 -z-0 h-56 w-56 rounded-full opacity-35 blur-3xl"
+        style={{ background: 'var(--sp-primary)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-12 right-8 -z-0 h-52 w-52 rounded-full opacity-30 blur-3xl"
+        style={{ background: 'var(--sp-secondary)' }}
+      />
+      <div className="relative z-10 space-y-5">{children}</div>
+    </div>
+  );
+}
+
 export function Badge({ children, tone, status }) {
   const resolved = tone || getStatusTone(status || children);
   const styleMap = {
     success: {
       backgroundColor: 'var(--sp-success-soft)',
       color: 'var(--sp-success-ink)',
-      borderColor: 'color-mix(in srgb, var(--sp-success) 35%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--sp-success) 30%, transparent)',
+      dot: 'var(--sp-success-ink)',
     },
     warning: {
       backgroundColor: 'var(--sp-warning-soft)',
       color: 'var(--sp-warning-ink)',
-      borderColor: 'color-mix(in srgb, var(--sp-warning) 35%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--sp-warning) 30%, transparent)',
+      dot: 'var(--sp-warning-ink)',
     },
     error: {
       backgroundColor: 'var(--sp-error-soft)',
       color: 'var(--sp-error-ink)',
-      borderColor: 'color-mix(in srgb, var(--sp-error) 35%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--sp-error) 30%, transparent)',
+      dot: 'var(--sp-error-ink)',
     },
     indigo: {
       backgroundColor: 'var(--sp-primary-soft)',
       color: 'var(--sp-primary-ink)',
-      borderColor: 'color-mix(in srgb, var(--sp-primary) 35%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--sp-primary) 30%, transparent)',
+      dot: 'var(--sp-primary-ink)',
     },
     teal: {
       backgroundColor: 'var(--sp-accent-soft)',
       color: 'var(--sp-accent-ink)',
-      borderColor: 'color-mix(in srgb, var(--sp-accent) 35%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--sp-accent) 30%, transparent)',
+      dot: 'var(--sp-accent-ink)',
     },
     neutral: {
       backgroundColor: 'var(--sp-surface-muted)',
       color: 'var(--sp-muted)',
       borderColor: 'var(--sp-border)',
+      dot: 'var(--sp-muted)',
     },
   };
 
+  const active = styleMap[resolved] || styleMap.neutral;
+
   return (
     <span
-      style={styleMap[resolved] || styleMap.neutral}
-      className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+      style={{
+        backgroundColor: active.backgroundColor,
+        color: active.color,
+        borderColor: active.borderColor,
+      }}
+      className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
     >
+      <span
+        aria-hidden="true"
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: active.dot }}
+      />
       {children}
     </span>
   );

@@ -202,5 +202,315 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
       .send({ imageBase64: genRes.body.data.qrDataUrl });
     expect(scanImgRes.status).toBe(200);
     expect(scanImgRes.body.data.decoded.destination).toBe('aarav3210@smartpay');
+
+    // Direct 10-digit mobile QR & external UPI QR work, and corrupted image returns 400 (never 500)
+    const mobileQrRes = await request(app)
+      .post('/api/qr/verify')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ rawPayload: '9876543211' });
+    expect(mobileQrRes.status).toBe(200);
+    expect(mobileQrRes.body.data.status).toBe('UNKNOWN_DESTINATION');
+    expect(mobileQrRes.body.data.decoded.destination).toBe('9876543211');
+
+    const badImgRes = await request(app)
+      .post('/api/qr/scan')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ imageBase64: 'data:image/png;base64,bm90LWEtdmFsaWQtaW1hZ2U=' });
+    expect(badImgRes.status).toBe(400);
+    expect(badImgRes.body.code).toBe('INVALID_IMAGE_FORMAT');
+
+    // Central Authorized UPI QR (NPCI signed) & BharatQR EMVCo TLV both parse cleanly
+    const centralUpiRes = await request(app)
+      .post('/api/qr/verify')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        rawPayload:
+          'upi://pay?pa=coffee.shop@okaxis&pn=Coffee%20House&mc=5411&sign=CENTRAL_NPCI_SIG_123&cu=INR',
+      });
+    expect(centralUpiRes.status).toBe(200);
+    expect(centralUpiRes.body.data.decoded.isCentralAuthorized).toBe(true);
+    expect(centralUpiRes.body.data.decoded.destination).toBe('coffee.shop@okaxis');
+    expect(centralUpiRes.body.data.decoded.claimedMerchantName).toBe('Coffee House');
+    expect(centralUpiRes.body.data.decoded.schemeLabel).toBe('NPCI / Central Authorized UPI QR');
+
+    const bharatQrRes = await request(app)
+      .post('/api/qr/verify')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        rawPayload:
+          '00020101021226340011in.npci.upi0115shop@indianbank520454115802IN5910BharatShop6009Hyderabad6304ABCD',
+      });
+    expect(bharatQrRes.status).toBe(200);
+    expect(bharatQrRes.body.data.decoded.type).toBe('BHARAT_EMV_QR');
+    expect(bharatQrRes.body.data.decoded.isCentralAuthorized).toBe(true);
+    expect(bharatQrRes.body.data.decoded.destination).toBe('shop@indianbank');
+    expect(bharatQrRes.body.data.decoded.claimedMerchantName).toBe('BharatShop');
+
+    // Created single-use QR becomes INVALID once payment succeeds
+    const priyaLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ identifier: 'priya@smartpay.demo', password: 'SmartPay@2026!' });
+    const priyaToken = priyaLogin.body.data.accessToken;
+
+    const priyaQrGen = await request(app)
+      .post('/api/qr/generate')
+      .set('Authorization', `Bearer ${priyaToken}`)
+      .send({});
+    expect(priyaQrGen.status).toBe(200);
+    const createdQrToken = priyaQrGen.body.data.qrToken;
+    expect(createdQrToken).toBeTruthy();
+
+    const scanCreatedBeforePay = await request(app)
+      .post('/api/qr/verify')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ rawPayload: priyaQrGen.body.data.payloadString });
+    expect(scanCreatedBeforePay.status).toBe(200);
+    expect(scanCreatedBeforePay.body.data.decoded.qrToken).toBe(createdQrToken);
+    expect(['VERIFIED_MERCHANT', 'UNKNOWN_DESTINATION']).toContain(scanCreatedBeforePay.body.data.status);
+
+    // Aarav sets his transaction PIN, enters ₹80 payment and completes 7-step send money using qrToken
+    await request(app)
+      .post('/api/users/transaction-pin')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ pin: '1234' });
+
+    const intentRes = await request(app)
+      .post('/api/payments/intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        recipientIdentifier: scanCreatedBeforePay.body.data.decoded.destination,
+        amount: 80,
+        qrToken: createdQrToken,
+      });
+    expect(intentRes.status).toBe(201);
+    const intentId = intentRes.body.data.intent.id;
+
+    await request(app)
+      .post(`/api/payments/intents/${intentId}/review`)
+      .set('Authorization', `Bearer ${aaravToken}`);
+
+    const pinRes = await request(app)
+      .post('/api/payments/verify-transaction-pin')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ intentId, pin: '1234' });
+    expect(pinRes.status).toBe(200);
+
+    let finalChallenge = pinRes.body.data.authorizationChallenge;
+    if (pinRes.body.data.intent.nextStep === 'TRUST') {
+      const trustRes = await request(app)
+        .post(`/api/payments/intents/${intentId}/trust`)
+        .set('Authorization', `Bearer ${aaravToken}`)
+        .send({ trustSelection: 'I_TRUST', authorizationChallenge: finalChallenge });
+      expect(trustRes.status).toBe(200);
+      finalChallenge = trustRes.body.data.authorizationChallenge;
+    }
+
+    const confirmRes = await request(app)
+      .post(`/api/payments/intents/${intentId}/confirm`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ authorizationChallenge: finalChallenge });
+    expect(confirmRes.status).toBe(201);
+    expect(confirmRes.body.data.intent.workflowStatus).toBe('SUCCESS');
+
+    // Rescanning the same created QR (payload OR PNG image) now reports INVALID_QR
+    const scanAfterPay = await request(app)
+      .post('/api/qr/scan')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ imageBase64: priyaQrGen.body.data.qrDataUrl });
+    expect(scanAfterPay.status).toBe(200);
+    expect(scanAfterPay.body.data.status).toBe('INVALID_QR');
+    expect(scanAfterPay.body.data.isInvalidated).toBe(true);
+
+    // Reusing the invalidated qrToken for another payment is blocked
+    const replayIntent = await request(app)
+      .post('/api/payments/intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        recipientIdentifier: priyaQrGen.body.data.payload.destination,
+        amount: 25,
+        qrToken: createdQrToken,
+      });
+    expect(replayIntent.status).toBe(400);
+    expect(replayIntent.body.code).toBe('QR_INVALIDATED');
+  });
+
+  test('Subscription Plans catalog & AutoPay standing instructions: plan subscription, instruction updates, manual approval hold, and due auto-execution', async () => {
+    // 1. Fetch curated subscription plans catalog
+    const plansRes = await request(app)
+      .get('/api/subscriptions/plans')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(plansRes.status).toBe(200);
+    expect(plansRes.body.data.plans.length).toBeGreaterThanOrEqual(8);
+    expect(plansRes.body.data.instructionModes.map((m) => m.code)).toEqual([
+      'AUTO_EXECUTE',
+      'NOTIFY_BEFORE_DEBIT',
+      'MANUAL_APPROVAL',
+    ]);
+
+    // 2. Subscribe to catalog plan (StreamFlix Quarterly) rejects missing or wrong PIN
+    const pastDue = new Date(Date.now() - 60000).toISOString();
+    const missingPinSub = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'STREAMFLIX_ULTRA',
+        billingFrequency: 'QUARTERLY',
+        instructionMode: 'MANUAL_APPROVAL',
+        maxDebitAmount: 2000,
+      });
+    expect(missingPinSub.status).toBe(400);
+    expect(missingPinSub.body.code).toBe('PIN_REQUIRED');
+
+    const walletBeforeBadCharge = (
+      await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)
+    ).body.data.wallet.balance;
+
+    const wrongPinSub = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'STREAMFLIX_ULTRA',
+        billingFrequency: 'QUARTERLY',
+        chargeFirstCycle: true,
+        transactionPin: '9999',
+      });
+    expect(wrongPinSub.status).toBe(401);
+    expect(
+      (await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)).body.data.wallet.balance
+    ).toBe(walletBeforeBadCharge);
+
+    const createManual = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'STREAMFLIX_ULTRA',
+        billingFrequency: 'QUARTERLY',
+        instructionMode: 'MANUAL_APPROVAL',
+        maxDebitAmount: 2000,
+        notifyBeforeDays: 3,
+        retryOnFailure: true,
+        instructionNote: 'Ask approval before quarterly debit',
+        nextRenewalDate: pastDue,
+        transactionPin: '1234',
+      });
+    expect(createManual.status).toBe(201);
+    const manualSub = createManual.body.data.subscription;
+    expect(manualSub.planCode).toBe('STREAMFLIX_ULTRA');
+    expect(manualSub.amount).toBe(1799);
+    expect(manualSub.instructionMode).toBe('MANUAL_APPROVAL');
+    expect(manualSub.maxDebitAmount).toBe(2000);
+    expect(manualSub.umn).toMatch(/^UMN-/);
+
+    // Reject updating maxDebitAmount lower than renewal amount
+    const badCap = await request(app)
+      .patch(`/api/subscriptions/${manualSub._id}/instructions`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ maxDebitAmount: 1000 });
+    expect(badCap.status).toBe(400);
+
+    // 3. Process due instructions -> MANUAL_APPROVAL holds for approval without debiting
+    const walletBeforeHold = await request(app)
+      .get('/api/wallet')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    const balBeforeHold = walletBeforeHold.body.data.wallet.balance;
+
+    const holdRun = await request(app)
+      .post('/api/subscriptions/process-due')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '1234' });
+    expect(holdRun.status).toBe(200);
+    expect(holdRun.body.data.awaitedApprovalCount).toBeGreaterThanOrEqual(1);
+
+    const walletAfterHold = await request(app)
+      .get('/api/wallet')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(walletAfterHold.body.data.wallet.balance).toBe(balBeforeHold);
+
+    // Wrong PIN on manual approval rejects and keeps balance unchanged
+    const badApprove = await request(app)
+      .post(`/api/subscriptions/${manualSub._id}/approve-renewal`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '0000' });
+    expect(badApprove.status).toBe(401);
+    expect(
+      (await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)).body.data.wallet.balance
+    ).toBe(balBeforeHold);
+
+    // Approve & pay manual renewal with correct PIN -> debits wallet by 1799
+    const approveRes = await request(app)
+      .post(`/api/subscriptions/${manualSub._id}/approve-renewal`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '1234' });
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.data.subscription.executionCount).toBe(1);
+    expect(approveRes.body.data.subscription.awaitingManualApproval).toBe(false);
+
+    // 4. Create due AUTO_EXECUTE catalog plan (NewsDaily Monthly ₹199) and verify process-due auto-debits
+    const createAuto = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'NEWSDAILY_DIGITAL',
+        billingFrequency: 'MONTHLY',
+        instructionMode: 'AUTO_EXECUTE',
+        maxDebitAmount: 300,
+        nextRenewalDate: new Date(Date.now() - 60000).toISOString(),
+        transactionPin: '1234',
+      });
+    expect(createAuto.status).toBe(201);
+    const autoSubId = createAuto.body.data.subscription._id;
+
+    const walletBeforeAuto = await request(app)
+      .get('/api/wallet')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    const balBeforeAuto = walletBeforeAuto.body.data.wallet.balance;
+
+    const autoRun = await request(app)
+      .post('/api/subscriptions/process-due')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '1234' });
+    expect(autoRun.status).toBe(200);
+    expect(autoRun.body.data.executedCount).toBeGreaterThanOrEqual(1);
+
+    const walletAfterAuto = await request(app)
+      .get('/api/wallet')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(walletAfterAuto.body.data.wallet.balance).toBe(balBeforeAuto - 199);
+
+    // 5. Subscribe with chargeFirstCycle=true + correct PIN deducts Cycle 1 immediately after PIN verification
+    const balBeforeFirstCycle = walletAfterAuto.body.data.wallet.balance;
+    const immediateSubRes = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'SONICBEATS_HIFI',
+        billingFrequency: 'MONTHLY',
+        instructionMode: 'AUTO_EXECUTE',
+        maxDebitAmount: 250,
+        chargeFirstCycle: true,
+        transactionPin: '1234',
+      });
+    expect(immediateSubRes.status).toBe(201);
+    expect(immediateSubRes.body.data.subscription.executionCount).toBe(1);
+    expect(
+      (await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)).body.data.wallet.balance
+    ).toBe(balBeforeFirstCycle - 179);
+
+    // Update instructions on active plan
+    const patchRes = await request(app)
+      .patch(`/api/subscriptions/${autoSubId}/instructions`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        instructionMode: 'NOTIFY_BEFORE_DEBIT',
+        maxDebitAmount: 350,
+        notifyBeforeDays: 4,
+        retryOnFailure: false,
+        instructionNote: 'Notify 4 days prior',
+      });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.subscription.instructionMode).toBe('NOTIFY_BEFORE_DEBIT');
+    expect(patchRes.body.data.subscription.maxDebitAmount).toBe(350);
+    expect(patchRes.body.data.subscription.notifyBeforeDays).toBe(4);
+    expect(patchRes.body.data.subscription.retryOnFailure).toBe(false);
   });
 });

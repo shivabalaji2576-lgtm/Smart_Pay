@@ -1,9 +1,16 @@
 const QRCode = require('qrcode');
 const jsQR = require('jsqr');
 const { Jimp } = require('jimp');
+const {
+  RGBLuminanceSource,
+  BinaryBitmap,
+  HybridBinarizer,
+  QRCodeReader,
+  DecodeHintType,
+} = require('@zxing/library');
 const User = require('../models/User');
 const { Merchant } = require('../models/Merchant');
-const { QrVerificationLog, KnownRiskIdentifier, FraudReport } = require('../models/FraudAndQr');
+const { QrVerificationLog, KnownRiskIdentifier, FraudReport, GeneratedQr } = require('../models/FraudAndQr');
 const {
   QR_STATUSES,
   MERCHANT_VERIFICATION_STATUSES,
@@ -11,83 +18,416 @@ const {
   NOTIFICATION_CATEGORIES,
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
+const { generateReference } = require('../utils/helpers');
 const { createAndDispatchNotification } = require('./notificationService');
+const { emitToUser } = require('../sockets/socketManager');
+
+function getParamCI(searchParams, names) {
+  for (const name of names) {
+    const direct = searchParams.get(name);
+    if (direct !== null) return direct;
+  }
+  const lowerTargets = new Set(names.map((n) => n.toLowerCase()));
+  for (const [key, val] of searchParams.entries()) {
+    if (lowerTargets.has(String(key).toLowerCase())) {
+      return val;
+    }
+  }
+  return null;
+}
+
+function parseEmvTlv(raw) {
+  const tags = {};
+  let i = 0;
+  while (i + 4 <= raw.length) {
+    const tag = raw.slice(i, i + 2);
+    const lenStr = raw.slice(i + 2, i + 4);
+    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenStr)) {
+      return null;
+    }
+    const len = parseInt(lenStr, 10);
+    const start = i + 4;
+    const end = start + len;
+    if (end > raw.length) return null;
+    tags[tag] = raw.slice(start, end);
+    i = end;
+  }
+  return i === raw.length ? tags : null;
+}
+
+function parseEmvCoQr(trimmed) {
+  if (!trimmed.startsWith('000201')) return null;
+  const rootTags = parseEmvTlv(trimmed);
+  if (!rootTags || rootTags['00'] !== '01') return null;
+
+  let vpaOrId = '';
+  let gui = '';
+  for (let code = 26; code <= 51; code++) {
+    const key = String(code).padStart(2, '0');
+    if (!rootTags[key]) continue;
+    const subTags = parseEmvTlv(rootTags[key]);
+    if (subTags) {
+      gui = gui || subTags['00'] || '';
+      vpaOrId = subTags['01'] || subTags['02'] || subTags['03'] || vpaOrId;
+    } else if (!vpaOrId) {
+      vpaOrId = rootTags[key];
+    }
+    if (vpaOrId) break;
+  }
+
+  const merchantName = String(rootTags['59'] || '').trim();
+  const amount = rootTags['54'] ? Number(rootTags['54']) : null;
+  if (rootTags['54'] && (!Number.isFinite(amount) || amount <= 0)) {
+    return null;
+  }
+  const mcc = String(rootTags['52'] || '').trim();
+  const currency = rootTags['53'] === '356' ? 'INR' : 'INR';
+  const addData = rootTags['62'] ? parseEmvTlv(rootTags['62']) : null;
+  const refId = String(addData?.['01'] || addData?.['05'] || '').trim();
+
+  const destination = String(vpaOrId || (merchantName ? merchantName.toLowerCase().replace(/\s+/g, '.') + '@bharatqr' : '')).trim().toLowerCase();
+  if (!destination || destination.length < 3) return null;
+
+  return {
+    valid: true,
+    destination,
+    upiId: destination,
+    claimedMerchantName: merchantName,
+    qrDestinationId: mcc,
+    merchantCategory: mcc,
+    amount: Number.isFinite(amount) && amount > 0 ? amount : null,
+    isFixedAmount: Boolean(Number.isFinite(amount) && amount > 0),
+    currency,
+    transactionNote: refId,
+    transactionReference: refId,
+    note: refId,
+    qrToken: null,
+    isCentralAuthorized: true,
+    schemeLabel: gui.includes('npci') || destination.includes('@')
+      ? 'NPCI / BharatQR Authorized Payment QR'
+      : 'EMVCo / Central Authorized Merchant QR',
+    type: 'BHARAT_EMV_QR',
+  };
+}
+
+const VPA_REGEX = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$/;
+const SUPPORTED_UPI_SCHEMES = new Set([
+  'upi',
+  'phonepe',
+  'tez',
+  'gpay',
+  'paytmmp',
+  'bhim',
+  'amazonpay',
+  'cred',
+]);
+
+function extractUpiFieldsFromUrl(url, scheme = 'upi') {
+  const paRaw = getParamCI(url.searchParams, ['pa', 'vpa', 'upi', 'to']);
+  const pa = paRaw ? paRaw.trim().toLowerCase() : '';
+  if (!pa || !VPA_REGEX.test(pa)) {
+    return {
+      valid: false,
+      errorCode: 'MALFORMED_QR',
+      reason: 'Invalid QR code. Please scan again.',
+    };
+  }
+
+  const rawAmount = getParamCI(url.searchParams, ['am', 'amount']);
+  let amount = null;
+  if (rawAmount !== null && rawAmount.trim() !== '') {
+    const parsedAmt = Number(rawAmount.trim());
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      return {
+        valid: false,
+        errorCode: 'MALFORMED_QR',
+        reason: 'Invalid QR code. Please scan again.',
+      };
+    }
+    amount = Number(parsedAmt.toFixed(2));
+  }
+
+  const pn = (getParamCI(url.searchParams, ['pn', 'name']) || '').trim();
+  const cuRaw = (getParamCI(url.searchParams, ['cu', 'currency']) || 'INR').trim().toUpperCase();
+  const cu = /^[A-Z]{3}$/.test(cuRaw) ? cuRaw : 'INR';
+  const tn = (getParamCI(url.searchParams, ['tn', 'note']) || '').trim();
+  const tr = (getParamCI(url.searchParams, ['tr', 'ref']) || '').trim();
+  const mc = (getParamCI(url.searchParams, ['mc']) || '').trim();
+  const qrToken = getParamCI(url.searchParams, ['qrToken']) ? getParamCI(url.searchParams, ['qrToken']).trim() : null;
+  const hasCentralSig = Boolean(getParamCI(url.searchParams, ['sign', 'orgid', 'mc']));
+
+  return {
+    valid: true,
+    destination: pa,
+    upiId: pa,
+    claimedMerchantName: pn,
+    qrDestinationId: mc,
+    merchantCategory: mc,
+    amount,
+    isFixedAmount: Boolean(amount && amount > 0),
+    currency: cu,
+    transactionNote: tn,
+    transactionReference: tr,
+    note: tn || tr,
+    qrToken,
+    appScheme: scheme,
+    isCentralAuthorized: true,
+    schemeLabel: hasCentralSig ? 'NPCI / Central Authorized UPI QR' : 'Standard UPI Payment QR',
+    type: scheme === 'http' || scheme === 'https' ? 'WEB_PAYMENT_QR' : 'UPI_STYLE',
+  };
+}
 
 function parseQrPayload(rawPayload) {
   const trimmed = String(rawPayload || '').trim();
-  if (!trimmed || trimmed.length < 4) {
-    return { valid: false, reason: 'QR payload is empty or too short.' };
+  if (!trimmed || trimmed.length < 3) {
+    return {
+      valid: false,
+      errorCode: 'MALFORMED_QR',
+      reason: 'Invalid QR code. Please scan again.',
+    };
   }
 
   // 1. SmartPay JSON QR format
   if (trimmed.startsWith('{')) {
     try {
       const obj = JSON.parse(trimmed);
-      if (!obj.destination && !obj.smartPayId) {
-        return { valid: false, reason: 'JSON QR missing payment destination.' };
+      const rawDest = obj.destination || obj.smartPayId || obj.upiId || obj.vpa || obj.pa || obj.mobile || obj.account;
+      if (!rawDest || typeof rawDest !== 'string') {
+        return {
+          valid: false,
+          errorCode: 'MALFORMED_QR',
+          reason: 'Invalid QR code. Please scan again.',
+        };
       }
+      let amount = null;
+      if (obj.amount !== undefined && obj.amount !== null && String(obj.amount).trim() !== '') {
+        const parsedAmt = Number(obj.amount);
+        if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+          return {
+            valid: false,
+            errorCode: 'MALFORMED_QR',
+            reason: 'Invalid QR code. Please scan again.',
+          };
+        }
+        amount = Number(parsedAmt.toFixed(2));
+      }
+      const dest = String(rawDest).trim().toLowerCase();
+      const tn = String(obj.note || obj.tn || '').trim();
+      const tr = String(obj.tr || obj.reference || '').trim();
+      const mc = String(obj.mc || '').trim();
       return {
         valid: true,
-        destination: String(obj.destination || obj.smartPayId).trim().toLowerCase(),
-        claimedMerchantName: String(obj.merchantName || obj.name || '').trim(),
-        qrDestinationId: obj.qrDestinationId ? String(obj.qrDestinationId).trim() : '',
-        amount: obj.amount ? Number(obj.amount) : null,
-        type: obj.type || 'UNKNOWN',
+        destination: dest,
+        upiId: dest.includes('@') ? dest : '',
+        claimedMerchantName: String(obj.merchantName || obj.name || obj.pn || '').trim(),
+        qrDestinationId: obj.qrDestinationId ? String(obj.qrDestinationId).trim() : mc,
+        merchantCategory: mc,
+        amount,
+        isFixedAmount: Boolean(amount && amount > 0),
+        currency: String(obj.cu || obj.currency || 'INR').trim().toUpperCase(),
+        transactionNote: tn,
+        transactionReference: tr,
+        note: tn || tr,
+        qrToken: obj.qrToken ? String(obj.qrToken).trim() : null,
+        isCentralAuthorized: Boolean(obj.protocol === 'SMARTPAY_QR_V1'),
+        schemeLabel: obj.qrToken ? 'SmartPay Created Payment QR (Single-Use)' : 'SmartPay Payment QR',
+        type: obj.type || 'SMARTPAY_JSON',
       };
     } catch {
-      return { valid: false, reason: 'Malformed JSON QR payload.' };
+      return {
+        valid: false,
+        errorCode: 'MALFORMED_QR',
+        reason: 'Invalid QR code. Please scan again.',
+      };
     }
   }
 
-  // 2. Standard UPI-style URI: upi://pay?pa=freshmart@smartpay&pn=FreshMart&am=250
-  if (trimmed.toLowerCase().startsWith('upi://pay')) {
+  // 2. Central Authorized UPI / NPCI / BHIM / GPay / PhonePe / Paytm deep-link QR
+  const schemeMatch = trimmed.match(/^([a-z0-9+.-]+):\/\//i);
+  const schemeLower = schemeMatch ? schemeMatch[1].toLowerCase() : '';
+  if (
+    SUPPORTED_UPI_SCHEMES.has(schemeLower) ||
+    /^[a-z0-9+.-]+:\/\/(?:upi\/)?(?:pay|mandate|collect)\b/i.test(trimmed)
+  ) {
+    try {
+      const normalizedUri = trimmed.replace(/^[a-z0-9+.-]+:\/\//i, 'https://dummy.local/');
+      const url = new URL(normalizedUri);
+      const result = extractUpiFieldsFromUrl(url, schemeLower || 'upi');
+      return result;
+    } catch {
+      return {
+        valid: false,
+        errorCode: 'MALFORMED_QR',
+        reason: 'Invalid QR code. Please scan again.',
+      };
+    }
+  }
+
+  // 3. EMVCo / BharatQR / Central Merchant Presented QR (starts with 000201)
+  if (trimmed.startsWith('000201')) {
+    const emv = parseEmvCoQr(trimmed);
+    if (emv) {
+      return emv;
+    }
+    return {
+      valid: false,
+      errorCode: 'MALFORMED_QR',
+      reason: 'Invalid QR code. Please scan again.',
+    };
+  }
+
+  // 4. Web URL carrying UPI query params (e.g. https://.../pay?pa=...&pn=...) vs plain website QR
+  if (/^https?:\/\//i.test(trimmed)) {
     try {
       const url = new URL(trimmed);
-      const pa = url.searchParams.get('pa');
-      if (!pa) return { valid: false, reason: 'UPI-style QR missing payee address (pa).' };
+      const pa = getParamCI(url.searchParams, ['pa', 'upi', 'to', 'vpa']);
+      if (pa) {
+        return extractUpiFieldsFromUrl(url, 'https');
+      }
       return {
-        valid: true,
-        destination: pa.trim().toLowerCase(),
-        claimedMerchantName: (url.searchParams.get('pn') || '').trim(),
-        qrDestinationId: (url.searchParams.get('mc') || '').trim(),
-        amount: url.searchParams.get('am') ? Number(url.searchParams.get('am')) : null,
-        type: 'UPI_STYLE',
+        valid: false,
+        errorCode: 'UNSUPPORTED_QR',
+        reason: 'This QR code is not a supported payment QR.',
       };
     } catch {
-      return { valid: false, reason: 'Malformed UPI-style QR URI.' };
+      return {
+        valid: false,
+        errorCode: 'MALFORMED_QR',
+        reason: 'Invalid QR code. Please scan again.',
+      };
     }
   }
 
-  // 3. Direct SmartPay/UPI identifier string
-  if (/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/.test(trimmed)) {
+  // 5. Direct SmartPay/UPI identifier string, tel: URI, or 10-digit mobile number
+  if (VPA_REGEX.test(trimmed)) {
+    const dest = trimmed.toLowerCase();
     return {
       valid: true,
-      destination: trimmed.toLowerCase(),
+      destination: dest,
+      upiId: dest,
       claimedMerchantName: '',
       qrDestinationId: '',
+      merchantCategory: '',
       amount: null,
+      isFixedAmount: false,
+      currency: 'INR',
+      transactionNote: '',
+      transactionReference: '',
+      note: '',
+      qrToken: null,
+      isCentralAuthorized: false,
+      schemeLabel: 'Direct UPI / SmartPay ID',
       type: 'DIRECT_ID',
     };
   }
 
-  return { valid: false, reason: 'Unsupported or invalid QR code format.' };
+  const telClean = trimmed.replace(/^tel:/i, '').replace(/[\s()-]/g, '');
+  if (/^(?:\+?91)?[6-9]\d{9}$/.test(telClean)) {
+    const mobile10 = telClean.slice(-10);
+    return {
+      valid: true,
+      destination: mobile10,
+      upiId: '',
+      claimedMerchantName: '',
+      qrDestinationId: '',
+      merchantCategory: '',
+      amount: null,
+      isFixedAmount: false,
+      currency: 'INR',
+      transactionNote: '',
+      transactionReference: '',
+      note: '',
+      qrToken: null,
+      isCentralAuthorized: false,
+      schemeLabel: 'Mobile Number QR',
+      type: 'DIRECT_MOBILE',
+    };
+  }
+
+  return {
+    valid: false,
+    errorCode: 'UNSUPPORTED_QR',
+    reason: 'This QR code is not a supported payment QR.',
+  };
+}
+
+function tryDecodeBitmapWithEngines(width, height, rgbaData) {
+  const jsQrHit = jsQR(new Uint8ClampedArray(rgbaData), width, height, {
+    inversionAttempts: 'attemptBoth',
+  });
+  if (jsQrHit && jsQrHit.data) {
+    return jsQrHit.data;
+  }
+
+  try {
+    const luminances = new Uint8ClampedArray(width * height);
+    for (let i = 0; i < width * height; i++) {
+      const idx = i * 4;
+      luminances[i] = Math.round(
+        0.299 * rgbaData[idx] + 0.587 * rgbaData[idx + 1] + 0.114 * rgbaData[idx + 2]
+      );
+    }
+    const source = new RGBLuminanceSource(luminances, width, height);
+    const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+    const hints = new Map([[DecodeHintType.TRY_HARDER, true]]);
+    const reader = new QRCodeReader();
+    const zxingRes = reader.decode(bitmap, hints);
+    if (zxingRes && typeof zxingRes.getText === 'function') {
+      return zxingRes.getText();
+    }
+  } catch {
+    // fallback passes continue
+  }
+  return null;
 }
 
 async function decodeQrImageBase64(imageBase64) {
-  if (!imageBase64) {
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
     throw new ApiError(400, 'QR image data is required.', 'IMAGE_REQUIRED');
   }
-  const base64Body = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+  const base64Body = imageBase64.replace(/^data:image\/[^;]+;base64,/i, '');
   const buffer = Buffer.from(base64Body, 'base64');
-
-  const image = await Jimp.read(buffer);
-  const { width, height, data } = image.bitmap;
-  const code = jsQR(new Uint8ClampedArray(data), width, height);
-
-  if (!code || !code.data) {
-    throw new ApiError(400, 'Could not detect a valid QR code in the uploaded image.', 'QR_DECODE_FAILED');
+  if (!buffer.length) {
+    throw new ApiError(400, 'Uploaded QR image appears empty.', 'IMAGE_EMPTY');
   }
-  return code.data;
+
+  let image;
+  try {
+    image = await Jimp.read(buffer);
+  } catch {
+    throw new ApiError(
+      400,
+      'Unsupported or corrupted image file. Upload a valid PNG, JPEG, or BMP QR image.',
+      'INVALID_IMAGE_FORMAT'
+    );
+  }
+
+  const maxDim = 1400;
+  if (image.bitmap.width > maxDim || image.bitmap.height > maxDim) {
+    image.scaleToFit({ w: maxDim, h: maxDim });
+  }
+
+  const variants = [image];
+  if (Math.min(image.bitmap.width, image.bitmap.height) < 360) {
+    const upscaled = image.clone().scale(2);
+    variants.push(upscaled);
+  }
+  const normalized = image.clone().greyscale().normalize();
+  variants.push(normalized);
+
+  for (const variant of variants) {
+    const { width, height, data } = variant.bitmap;
+    const decoded = tryDecodeBitmapWithEngines(width, height, data);
+    if (decoded) {
+      return decoded;
+    }
+  }
+
+  throw new ApiError(
+    400,
+    'Could not detect a valid QR code in the uploaded image. Try cropping closer to the QR square.',
+    'QR_DECODE_FAILED'
+  );
 }
 
 async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', scanMethod = 'MANUAL_PAYLOAD' }) {
@@ -95,7 +435,8 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
   const warnings = [];
 
   if (!parsed.valid) {
-    warnings.push(parsed.reason || 'Invalid or unsupported QR code.');
+    const msg = parsed.reason || 'This QR code is not a supported payment QR.';
+    warnings.push(msg);
     const log = await QrVerificationLog.create({
       userId,
       rawPayload: String(rawPayload || '').slice(0, 1000),
@@ -105,7 +446,9 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
     });
     return {
       status: QR_STATUSES.INVALID_QR,
-      bannerTitle: 'Invalid or unsupported QR code',
+      errorCode: parsed.errorCode || 'UNSUPPORTED_QR',
+      bannerTitle: msg,
+      message: msg,
       warnings,
       decoded: null,
       log,
@@ -114,6 +457,34 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
   const destination = parsed.destination;
   const claimedName = (expectedMerchantName || parsed.claimedMerchantName || '').trim();
+
+  // Single-use created QR check: reject QRs that have already been paid or invalidated
+  if (parsed.qrToken) {
+    const genQr = await GeneratedQr.findOne({ qrToken: parsed.qrToken });
+    if (!genQr || genQr.status !== 'ACTIVE' || (genQr.expiresAt && genQr.expiresAt < new Date())) {
+      const invalidMsg =
+        'This created QR code has already been paid or expired and is now invalid. Ask the recipient to generate a fresh QR.';
+      warnings.push(invalidMsg);
+      const log = await QrVerificationLog.create({
+        userId,
+        rawPayload: String(rawPayload).slice(0, 1000),
+        decodedDestination: destination,
+        claimedMerchantName: claimedName,
+        status: QR_STATUSES.INVALID_QR,
+        warnings,
+        amount: parsed.amount,
+        scanMethod,
+      });
+      return {
+        status: QR_STATUSES.INVALID_QR,
+        isInvalidated: true,
+        bannerTitle: 'QR Code Invalid (Already Used)',
+        warnings,
+        decoded: parsed,
+        log,
+      };
+    }
+  }
 
   // Check fraud intelligence & verified reports
   const [knownRisk, verifiedFraudCount] = await Promise.all([
@@ -248,16 +619,24 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
     };
   }
 
-  // Valid personal or unregistered QR: explicitly do NOT label unknown personal QR as fraudulent
+  // Valid personal, external, or central authorized payment QR
   const registeredUser = await User.findOne({
     $or: [{ smartPayId: destination }, { upiStyleId: destination }],
   }).select('fullName smartPayId isVerified');
 
-  warnings.push(
-    registeredUser
-      ? `Personal SmartPay account (${registeredUser.fullName}). Not a registered business merchant — confirm recipient identity before paying.`
-      : 'Unknown destination: no verified merchant record found in the simulated registry. Do not assume merchant authenticity without checking.'
-  );
+  if (parsed.isCentralAuthorized) {
+    warnings.push(
+      registeredUser
+        ? `${parsed.schemeLabel || 'Authorized Payment QR'} (${registeredUser.fullName}). Confirm recipient name and enter payment amount.`
+        : `${parsed.schemeLabel || 'Central Authorized Payment QR'} decoded. Enter payment amount to pay ${claimedName || destination}.`
+    );
+  } else {
+    warnings.push(
+      registeredUser
+        ? `Personal SmartPay account (${registeredUser.fullName}). Not a registered business merchant — confirm recipient identity before paying.`
+        : 'Unknown destination: no verified merchant record found in the simulated registry. Do not assume merchant authenticity without checking.'
+    );
+  }
 
   const log = await QrVerificationLog.create({
     userId,
@@ -272,7 +651,9 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
   return {
     status: QR_STATUSES.UNKNOWN_DESTINATION,
-    bannerTitle: 'Unknown destination',
+    bannerTitle: parsed.isCentralAuthorized
+      ? parsed.schemeLabel || 'Authorized Payment QR'
+      : 'Unknown destination',
     warnings,
     decoded: parsed,
     registeredUser: registeredUser || null,
@@ -282,15 +663,30 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
 async function generateUserQr(user, { amount = null, note = '' } = {}) {
   const merchant = await Merchant.findOne({ userId: user._id });
+  const recipientName = merchant ? merchant.businessName : user.fullName;
+  const cleanAmt = amount && Number(amount) > 0 ? Number(amount) : null;
+  const cleanNote = String(note || '').trim();
+  const qrToken = generateReference('QRT');
+
+  await GeneratedQr.create({
+    qrToken,
+    userId: user._id,
+    destination: user.smartPayId,
+    recipientName,
+    amount: cleanAmt,
+    note: cleanNote,
+    status: 'ACTIVE',
+  });
 
   const payloadObj = {
     protocol: 'SMARTPAY_QR_V1',
+    qrToken,
     destination: user.smartPayId,
-    name: merchant ? merchant.businessName : user.fullName,
+    name: recipientName,
     type: merchant ? 'MERCHANT' : 'PERSONAL',
     ...(merchant ? { qrDestinationId: merchant.qrDestinationId } : {}),
-    ...(amount ? { amount: Number(amount) } : {}),
-    ...(note ? { note } : {}),
+    ...(cleanAmt ? { amount: cleanAmt } : {}),
+    ...(cleanNote ? { note: cleanNote } : {}),
   };
 
   const payloadString = JSON.stringify(payloadObj);
@@ -300,7 +696,85 @@ async function generateUserQr(user, { amount = null, note = '' } = {}) {
     color: { dark: '#17233C', light: '#FFFFFF' },
   });
 
-  return { payload: payloadObj, payloadString, qrDataUrl };
+  return { payload: payloadObj, payloadString, qrDataUrl, qrToken, status: 'ACTIVE' };
+}
+
+async function getOrCreateActiveUserQr(user) {
+  const existingActive = await GeneratedQr.findOne({
+    userId: user._id,
+    status: 'ACTIVE',
+    amount: null,
+  }).sort({ createdAt: -1 });
+
+  if (existingActive) {
+    const merchant = await Merchant.findOne({ userId: user._id });
+    const payloadObj = {
+      protocol: 'SMARTPAY_QR_V1',
+      qrToken: existingActive.qrToken,
+      destination: existingActive.destination,
+      name: existingActive.recipientName || (merchant ? merchant.businessName : user.fullName),
+      type: merchant ? 'MERCHANT' : 'PERSONAL',
+      ...(merchant ? { qrDestinationId: merchant.qrDestinationId } : {}),
+    };
+    return {
+      payload: payloadObj,
+      payloadString: JSON.stringify(payloadObj),
+      qrToken: existingActive.qrToken,
+      status: existingActive.status,
+    };
+  }
+
+  return generateUserQr(user);
+}
+
+async function ensureQrTokenPayable(qrToken) {
+  if (!qrToken) return null;
+  const record = await GeneratedQr.findOne({ qrToken: String(qrToken).trim() });
+  if (!record) {
+    throw new ApiError(404, 'Created QR code not found or no longer valid.', 'QR_INVALIDATED');
+  }
+  if (record.status !== 'ACTIVE' || (record.expiresAt && record.expiresAt < new Date())) {
+    throw new ApiError(
+      400,
+      'This created QR code has already been paid and is now invalid.',
+      'QR_INVALIDATED'
+    );
+  }
+  return record;
+}
+
+async function invalidateQrTokenInsideTx({ qrToken, paidTransactionId, paidByUserId, session = null }) {
+  if (!qrToken) return null;
+  const updated = await GeneratedQr.findOneAndUpdate(
+    { qrToken: String(qrToken).trim(), status: 'ACTIVE' },
+    {
+      $set: {
+        status: 'INVALIDATED',
+        usedAt: new Date(),
+        paidTransactionId,
+        paidByUserId,
+      },
+    },
+    { new: true, session }
+  );
+  if (!updated) {
+    throw new ApiError(
+      409,
+      'This created QR code was already paid and is now invalid.',
+      'QR_ALREADY_USED'
+    );
+  }
+  return updated;
+}
+
+function notifyQrInvalidated(updatedQr) {
+  if (!updatedQr) return;
+  emitToUser(updatedQr.userId, 'qr:invalidated', {
+    qrToken: updatedQr.qrToken,
+    status: updatedQr.status,
+    usedAt: updatedQr.usedAt,
+    paidTransactionId: updatedQr.paidTransactionId,
+  });
 }
 
 module.exports = {
@@ -308,4 +782,8 @@ module.exports = {
   decodeQrImageBase64,
   verifyQrPayload,
   generateUserQr,
+  getOrCreateActiveUserQr,
+  ensureQrTokenPayable,
+  invalidateQrTokenInsideTx,
+  notifyQrInvalidated,
 };

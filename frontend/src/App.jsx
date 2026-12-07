@@ -4,7 +4,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Toaster } from 'react-hot-toast';
 import { fetchCurrentUser } from './store/slices/authSlice';
 import { useSystemThemeSync } from './hooks/useSmartPayTheme';
-import { MotionRoot, PageTransition, SplashScreen } from './components/common/MotionPrimitives';
+import {
+  AmbientBackground,
+  MotionRoot,
+  PageTransition,
+  SplashScreen,
+} from './components/common/MotionPrimitives';
 import DashboardLayout from './layouts/DashboardLayout';
 import { LoginPage, RegisterPage, ForgotPasswordPage } from './pages/AuthPages';
 import HomeDashboardPage from './pages/HomeDashboardPage';
@@ -19,6 +24,10 @@ import BankBalancePage from './pages/BankBalancePage';
 import BankBalanceProviderAuthPage from './pages/BankBalanceProviderAuthPage';
 import BankBalanceResultPage from './pages/BankBalanceResultPage';
 import ScanPayPage from './pages/ScanPayPage';
+import QrPaymentDetailsPage from './pages/QrPaymentDetailsPage';
+import QrPaymentPinPage from './pages/QrPaymentPinPage';
+import QrPaymentConfirmPage from './pages/QrPaymentConfirmPage';
+import QrPaymentResultPage from './pages/QrPaymentResultPage';
 import RechargeBillsPage from './pages/RechargeBillsPage';
 import TransactionsPage from './pages/TransactionsPage';
 import AutoPayPage from './pages/AutoPayPage';
@@ -27,6 +36,7 @@ import AssistantPage from './pages/AssistantPage';
 import NotificationsPage from './pages/NotificationsPage';
 import ProfilePage from './pages/ProfilePage';
 import AnalyticsPage from './pages/AnalyticsPage';
+import GlassWorkspacePage from './pages/GlassWorkspacePage';
 import RefundsDisputesPage from './pages/RefundsDisputesPage';
 import SupportPage from './pages/SupportPage';
 import { MerchantPortalPage, AdminDashboardPage } from './pages/MerchantAndAdminPages';
@@ -56,7 +66,7 @@ function AnimatedRoutes() {
         path="/"
         element={
           <ProtectedRoute>
-            <DashboardLayout key={user?._id || 'anon'} />
+            <DashboardLayout key={user?.id || user?._id || 'anon'} />
           </ProtectedRoute>
         }
       >
@@ -72,6 +82,11 @@ function AnimatedRoutes() {
         <Route path="bank-balance/provider-auth/:enquiryId" element={<BankBalanceProviderAuthPage />} />
         <Route path="bank-balance/result/:enquiryId" element={<BankBalanceResultPage />} />
         <Route path="scan-pay" element={<ScanPayPage />} />
+        <Route path="scan-qr" element={<ScanPayPage />} />
+        <Route path="qr-payment/:paymentIntentId" element={<QrPaymentDetailsPage />} />
+        <Route path="qr-payment/:paymentIntentId/pin" element={<QrPaymentPinPage />} />
+        <Route path="qr-payment/:paymentIntentId/confirm" element={<QrPaymentConfirmPage />} />
+        <Route path="qr-payment/:paymentIntentId/result" element={<QrPaymentResultPage />} />
         <Route path="recharge-bills" element={<RechargeBillsPage />} />
         <Route path="transactions" element={<TransactionsPage />} />
         <Route path="autopay" element={<AutoPayPage />} />
@@ -80,6 +95,9 @@ function AnimatedRoutes() {
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="glassmorphism" element={<GlassWorkspacePage />} />
+        <Route path="glass-workspace" element={<Navigate to="/glassmorphism" replace />} />
+        <Route path="glassy-dashboard" element={<Navigate to="/glassmorphism" replace />} />
         <Route path="refunds-disputes" element={<RefundsDisputesPage />} />
         <Route path="support" element={<SupportPage />} />
         <Route
@@ -146,6 +164,7 @@ export default function App() {
   return (
     <MotionRoot>
       <BrowserRouter>
+        <AmbientBackground />
         <Toaster
           position="top-right"
           toastOptions={{
@@ -160,7 +179,9 @@ export default function App() {
           }}
         />
         <SplashScreen visible={showSplash} />
-        <AnimatedRoutes />
+        <div className="relative z-10 min-h-screen">
+          <AnimatedRoutes />
+        </div>
       </BrowserRouter>
     </MotionRoot>
   );

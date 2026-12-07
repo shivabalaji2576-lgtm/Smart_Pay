@@ -6,10 +6,8 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  Info,
   Landmark,
   ShieldCheck,
-  Wallet,
 } from 'lucide-react';
 import api from '../services/api';
 import { Card, Badge, EmptyState, SkeletonCard } from '../components/common/UI';
@@ -27,7 +25,6 @@ export default function BankBalancePage() {
 
   const [accounts, setAccounts] = useState([]);
   const [selectedId, setSelectedId] = useState(preselectedBankId);
-  const [providerMeta, setProviderMeta] = useState(null);
   const [loading, setLoading] = useState(true);
   const [initiating, setInitiating] = useState(false);
 
@@ -37,7 +34,6 @@ export default function BankBalancePage() {
       .then((res) => {
         const list = res.data.data.accounts || [];
         setAccounts(list);
-        setProviderMeta(res.data.data.provider || null);
         if (preselectedBankId && list.some((a) => a.id === preselectedBankId)) {
           setSelectedId(preselectedBankId);
         } else if (list.length > 0) {
@@ -70,66 +66,14 @@ export default function BankBalancePage() {
   return (
     <StaggerContainer className="mx-auto max-w-2xl space-y-5">
       <StaggerItem>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-extrabold text-[var(--sp-text)]">
-              Check Bank Balance
-            </h1>
-            <p className="text-xs text-[var(--sp-muted)]">
-              Select a linked bank account to authenticate with the UPI provider and fetch balance
-            </p>
-          </div>
-          {providerMeta && (
-            <Badge tone={providerMeta.isLiveIntegration ? 'success' : 'warning'}>
-              {providerMeta.isLiveIntegration ? 'Live UPI PSP' : 'Simulated Demo Mode'}
-            </Badge>
-          )}
+        <div>
+          <h1 className="text-xl font-extrabold text-[var(--sp-text)]">
+            Check Bank Balance
+          </h1>
+          <p className="text-xs text-[var(--sp-muted)]">
+            Select a linked bank account to authenticate with the UPI provider and fetch balance
+          </p>
         </div>
-      </StaggerItem>
-
-      {/* Mode Transparency & SmartPay Wallet Separation Notice */}
-      <StaggerItem>
-        <div
-          className="sp-surface flex items-start gap-2.5 rounded-2xl border p-3.5 text-xs text-[var(--sp-text)]"
-          style={{
-            backgroundColor: 'var(--sp-primary-soft)',
-            borderColor: 'color-mix(in srgb, var(--sp-primary) 26%, transparent)',
-          }}
-        >
-          <Info className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--sp-primary-ink)' }} />
-          <div className="space-y-1">
-            <p className="font-bold">
-              {providerMeta?.providerName || 'Simulated Authorised UPI Gateway (Demo)'}
-            </p>
-            <p className="text-[var(--sp-muted)]">
-              {providerMeta?.notice ||
-                'Demonstration mode is active because no live NPCI/UPI PSP license is connected. SmartPay never collects, stores, or transmits actual bank UPI PINs.'}
-            </p>
-          </div>
-        </div>
-      </StaggerItem>
-
-      {/* Separate Internal Wallet Pill */}
-      <StaggerItem>
-        <Card padding="p-4" className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl"
-              style={{ backgroundColor: 'var(--sp-accent-soft)', color: 'var(--sp-accent-ink)' }}
-            >
-              <Wallet className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-xs font-bold">SmartPay Internal Wallet (Separate)</p>
-              <p className="text-[11px] text-[var(--sp-muted)]">
-                Wallet balance is managed separately from external linked bank balances
-              </p>
-            </div>
-          </div>
-          <span className="text-sm font-extrabold" style={{ color: 'var(--sp-accent-ink)' }}>
-            ₹ ••••• (Shown after PIN)
-          </span>
-        </Card>
       </StaggerItem>
 
       <StaggerItem>

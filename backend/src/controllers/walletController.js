@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const walletService = require('../services/walletService');
+const qrService = require('../services/qrService');
 const { Transaction, LedgerEntry } = require('../models/Transaction');
 const { PaymentRequest } = require('../models/Beneficiary');
 const { LinkedBankAccount } = require('../models/OnboardingAndBank');
@@ -27,6 +28,7 @@ const transferSchema = z.object({
   trustSelection: z.enum([...Object.values(TRUST_OPTIONS), 'NOT_SPECIFIED']).optional(),
   simulateFailure: z.boolean().optional().default(false),
   paymentRequestId: z.string().optional(),
+  qrToken: z.string().trim().max(80).nullable().optional(),
 });
 
 const createPaymentRequestSchema = z.object({
@@ -77,8 +79,13 @@ async function linkSimulatedBank(req, res) {
       ? String(ifscCode).trim().toUpperCase()
       : generateDefaultIfsc(bankName);
 
-  const simulatedBankBalance = computeSimulatedBankBalance(bankName, accountLast4);
   const existingCount = await LinkedBankAccount.countDocuments({ userId: req.user._id });
+  const isFirstPrimary = existingCount === 0;
+  let simulatedBankBalance = computeSimulatedBankBalance(bankName, accountLast4);
+  if (isFirstPrimary) {
+    const wallet = await walletService.getWalletByUserId(req.user._id);
+    simulatedBankBalance = wallet.balance;
+  }
 
   const bank = await LinkedBankAccount.create({
     userId: req.user._id,
@@ -88,8 +95,9 @@ async function linkSimulatedBank(req, res) {
     simulatedAccountNumber: generatedNumber,
     accountHolderName: req.user.fullName,
     simulatedBankBalance,
-    isPrimary: existingCount === 0,
+    isPrimary: isFirstPrimary,
     isSimulated: true,
+    syncWithWallet: isFirstPrimary,
   });
 
   res.status(201).json({
@@ -147,18 +155,12 @@ async function transfer(req, res) {
 }
 
 async function getReceiveDetails(req, res) {
-  const [incomingRequests, outgoingRequests, recentIncoming] = await Promise.all([
+  const [incomingRequests, outgoingRequests, recentIncoming, activeQr] = await Promise.all([
     PaymentRequest.find({ payerUserId: req.user._id }).populate('requesterUserId', 'fullName smartPayId').sort({ createdAt: -1 }).limit(10),
     PaymentRequest.find({ requesterUserId: req.user._id }).sort({ createdAt: -1 }).limit(10),
     Transaction.find({ userId: req.user._id, direction: 'CREDIT' }).sort({ createdAt: -1 }).limit(10),
+    qrService.getOrCreateActiveUserQr(req.user),
   ]);
-
-  const personalQrPayload = JSON.stringify({
-    protocol: 'SMARTPAY_QR_V1',
-    destination: req.user.smartPayId,
-    name: req.user.fullName,
-    type: req.user.role === 'MERCHANT' ? 'MERCHANT' : 'PERSONAL',
-  });
 
   res.json({
     success: true,
@@ -166,7 +168,9 @@ async function getReceiveDetails(req, res) {
       smartPayId: req.user.smartPayId,
       upiStyleId: req.user.upiStyleId,
       mobile: req.user.mobile,
-      personalQrPayload,
+      personalQrPayload: activeQr.payloadString,
+      personalQrToken: activeQr.qrToken,
+      personalQrStatus: activeQr.status || 'ACTIVE',
       incomingRequests,
       outgoingRequests,
       recentIncoming,

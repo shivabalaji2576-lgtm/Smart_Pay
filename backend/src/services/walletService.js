@@ -3,6 +3,7 @@ const Wallet = require('../models/Wallet');
 const User = require('../models/User');
 const { Transaction, LedgerEntry } = require('../models/Transaction');
 const { Beneficiary, PaymentRequest } = require('../models/Beneficiary');
+const { LinkedBankAccount } = require('../models/OnboardingAndBank');
 const { Merchant } = require('../models/Merchant');
 const { KnownRiskIdentifier, FraudReport } = require('../models/FraudAndQr');
 const { withOptionalTransaction } = require('../config/db');
@@ -18,6 +19,11 @@ const ApiError = require('../utils/ApiError');
 const { generateReference, formatMoney } = require('../utils/helpers');
 const { createAndDispatchNotification } = require('./notificationService');
 const { logAudit } = require('./auditService');
+const {
+  ensureQrTokenPayable,
+  invalidateQrTokenInsideTx,
+  notifyQrInvalidated,
+} = require('./qrService');
 
 async function getWalletByUserId(userId) {
   let wallet = await Wallet.findOne({ userId });
@@ -39,6 +45,7 @@ async function debitWalletWithLedger({
   recipientIdentifier = '',
   recipientName = '',
   counterpartyUserId = null,
+  transferId = undefined,
   idempotencyKey = undefined,
   paymentMethod = 'SMARTPAY_WALLET_SIMULATED',
   metadata = {},
@@ -70,6 +77,7 @@ async function debitWalletWithLedger({
     [
       {
         referenceId: generateReference('TXN'),
+        ...(transferId ? { transferId } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
         userId,
         counterpartyUserId,
@@ -106,6 +114,12 @@ async function debitWalletWithLedger({
     { session }
   );
 
+  await LinkedBankAccount.updateOne(
+    { userId, isPrimary: true, syncWithWallet: true },
+    { $set: { simulatedBankBalance: balanceAfter } },
+    { session }
+  );
+
   return { transaction: txn, wallet: updatedWallet };
 }
 
@@ -121,6 +135,7 @@ async function creditWalletWithLedger({
   recipientIdentifier = '',
   recipientName = '',
   counterpartyUserId = null,
+  transferId = undefined,
   idempotencyKey = undefined,
   paymentMethod = 'SMARTPAY_WALLET_SIMULATED',
   metadata = {},
@@ -148,6 +163,7 @@ async function creditWalletWithLedger({
     [
       {
         referenceId: generateReference('TXN'),
+        ...(transferId ? { transferId } : {}),
         ...(idempotencyKey ? { idempotencyKey } : {}),
         userId,
         counterpartyUserId,
@@ -181,6 +197,12 @@ async function creditWalletWithLedger({
         description,
       },
     ],
+    { session }
+  );
+
+  await LinkedBankAccount.updateOne(
+    { userId, isPrimary: true, syncWithWallet: true },
+    { $set: { simulatedBankBalance: balanceAfter } },
     { session }
   );
 
@@ -237,7 +259,13 @@ async function addMoney({ user, amount, method = 'SIMULATED_BANK_TRANSFER', idem
     metadata: { amount: cleanAmount, method },
   });
 
-  return { deduplicated: false, ...result };
+  return {
+    deduplicated: false,
+    transaction: result.transaction,
+    recipientTransaction: result.recipientTransaction,
+    wallet: result.wallet,
+    qrInvalidated: Boolean(result.invalidatedQr),
+  };
 }
 
 function formatExternalRecipientName(raw, savedBeneficiary = null) {
@@ -357,6 +385,9 @@ async function transferMoney({
   trustSelection = null,
   simulateFailure = false,
   paymentRequestId = null,
+  qrToken = null,
+  recipientNameOverride = null,
+  extraMetadata = null,
 }) {
   const cleanAmount = formatMoney(amount);
   if (!Number.isFinite(cleanAmount) || cleanAmount < 1 || cleanAmount > 100000) {
@@ -388,6 +419,10 @@ async function transferMoney({
   });
   if (!target.isExternal && target.userId.equals(sender._id)) {
     throw new ApiError(400, 'You cannot transfer money to your own SmartPay account.', 'SELF_TRANSFER_DISALLOWED');
+  }
+
+  if (qrToken) {
+    await ensureQrTokenPayable(qrToken);
   }
 
   // Mandatory fraud & risk guard: user trust never overrides mandatory blocking
@@ -474,22 +509,32 @@ async function transferMoney({
 
   const txnType = target.merchant ? TRANSACTION_TYPES.MERCHANT_PAYMENT : TRANSACTION_TYPES.P2P_TRANSFER;
 
+  const resolvedRecipientName =
+    recipientNameOverride && String(recipientNameOverride).trim()
+      ? String(recipientNameOverride).trim()
+      : target.displayName;
+  const transferId = generateReference('TRF');
+
   const result = await withOptionalTransaction(async (session) => {
     const debitRes = await debitWalletWithLedger({
       userId: sender._id,
       amount: cleanAmount,
       type: txnType,
       category,
-      description: description || `Payment to ${target.displayName}`,
+      description: description || `Payment to ${resolvedRecipientName}`,
       recipientIdentifier: target.identifier,
-      recipientName: target.displayName,
+      recipientName: resolvedRecipientName,
       counterpartyUserId: target.userId || null,
+      transferId,
       idempotencyKey,
       paymentMethod,
       metadata: {
         recipientType: target.isExternal ? 'EXTERNAL_CUSTOMER' : 'SMARTPAY_USER',
+        isSimulatedExternal: Boolean(target.isExternal),
         ...(target.isExternal ? { externalIdentifier: target.identifier } : { peerSmartPayId: target.identifier }),
         trustSelection: trustSelection || 'NOT_SPECIFIED',
+        transferId,
+        ...(extraMetadata && typeof extraMetadata === 'object' ? extraMetadata : {}),
       },
       session,
     });
@@ -505,8 +550,10 @@ async function transferMoney({
         recipientIdentifier: sender.smartPayId,
         recipientName: sender.fullName,
         counterpartyUserId: sender._id,
+        transferId,
         metadata: {
           linkedDebitTxnId: debitRes.transaction._id,
+          transferId,
           peerSmartPayId: sender.smartPayId,
         },
         session,
@@ -530,12 +577,27 @@ async function transferMoney({
       );
     }
 
+    let invalidatedQr = null;
+    if (qrToken) {
+      invalidatedQr = await invalidateQrTokenInsideTx({
+        qrToken,
+        paidTransactionId: debitRes.transaction._id,
+        paidByUserId: sender._id,
+        session,
+      });
+    }
+
     return {
       transaction: debitRes.transaction,
       recipientTransaction,
       wallet: debitRes.wallet,
+      invalidatedQr,
     };
   });
+
+  if (result.invalidatedQr) {
+    notifyQrInvalidated(result.invalidatedQr);
+  }
 
   // Notify sender (and registered SmartPay recipient if internal) in their private rooms
   await createAndDispatchNotification({
@@ -576,7 +638,13 @@ async function transferMoney({
     },
   });
 
-  return { deduplicated: false, ...result };
+  return {
+    deduplicated: false,
+    transaction: result.transaction,
+    recipientTransaction: result.recipientTransaction,
+    wallet: result.wallet,
+    qrInvalidated: Boolean(result.invalidatedQr),
+  };
 }
 
 async function reverseTransaction({ transactionId, actorId, actorRole, reason = 'Transaction reversal' }) {
