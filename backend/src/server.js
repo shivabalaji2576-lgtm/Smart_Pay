@@ -36,6 +36,12 @@ async function syncExistingNonDemoPrimaryBanks() {
 
 async function startServer() {
   try {
+    if (env.nodeEnv === 'production' && !process.env.CORS_ORIGIN) {
+      logger.warn(
+        'CORS_ORIGIN environment variable is not set in production; requests from deployed frontend origins will be denied.'
+      );
+    }
+
     await connectDB();
 
     if (env.useMemoryDb || env.autoSeedIfEmpty) {
@@ -53,7 +59,10 @@ async function startServer() {
       logger.info(`SmartPay backend listening on port ${env.port} (${env.nodeEnv})`);
     });
   } catch (err) {
-    logger.error('Failed to start SmartPay server', { error: err.message });
+    logger.error('Failed to start SmartPay server', {
+      error: err.message,
+      hint: 'Verify MONGODB_URI (and MongoDB Atlas IP Access List 0.0.0.0/0), JWT secrets, and PORT configuration.',
+    });
     process.exit(1);
   }
 }

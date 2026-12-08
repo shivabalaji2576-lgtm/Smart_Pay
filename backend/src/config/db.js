@@ -47,7 +47,7 @@ async function connectDB() {
   }
 
   await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 10000,
+    serverSelectionTimeoutMS: env.nodeEnv === 'test' ? 10000 : 20000,
   });
 
   await detectReplicaSetSupport();

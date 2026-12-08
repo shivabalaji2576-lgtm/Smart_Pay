@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 const env = require('./config/env');
+const ApiError = require('./utils/ApiError');
 const {
   sanitizeRequest,
   apiRateLimiter,
@@ -49,7 +50,7 @@ app.use(
       if (env.isCorsOriginAllowed(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS origin denied: ${origin}`));
+      return callback(new ApiError(403, `CORS origin denied: ${origin}`, 'CORS_ORIGIN_DENIED'));
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
