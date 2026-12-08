@@ -167,8 +167,8 @@ export default function SendMoneyTrustPage() {
     <CheckoutStage>
       <PaymentProgressBar currentStep={4} />
 
-      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-6">
-        <div className="flex items-start justify-between gap-3">
+      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-4 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-3">
             <div
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
@@ -193,10 +193,10 @@ export default function SendMoneyTrustPage() {
 
         {/* Recipient & Risk Information */}
         <div className="sp-glass-summary rounded-2xl p-4 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</p>
-              <p className="mt-0.5 font-mono text-[var(--sp-muted)]">{intent.recipientIdentifier}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</p>
+              <p className="mt-0.5 break-all font-mono text-[var(--sp-muted)]">{intent.recipientIdentifier}</p>
               <span
                 className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   intent.isExternalRecipient

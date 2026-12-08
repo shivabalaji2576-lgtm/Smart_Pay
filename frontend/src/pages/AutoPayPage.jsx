@@ -448,7 +448,7 @@ export default function AutoPayPage() {
 
       {/* How AutoPay Instructions Work */}
       <Card padding="p-4" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--sp-text)]">
             <ShieldCheck className="h-4 w-4 text-[var(--sp-primary-ink)]" />
             How AutoPay Standing Instructions Work
@@ -457,7 +457,7 @@ export default function AutoPayPage() {
             Mandate protection enabled
           </span>
         </div>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3 text-xs">
             <p className="font-bold text-[var(--sp-text)]">1. Choose Plan & Cycle</p>
             <p className="mt-0.5 text-[11px] text-[var(--sp-muted)]">
@@ -499,7 +499,7 @@ export default function AutoPayPage() {
         </div>
 
         {subscriptions.length > 0 && (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {subscriptions.map((sub) => {
               const modeInfo = INSTRUCTION_MODE_META[sub.instructionMode] || INSTRUCTION_MODE_META.AUTO_EXECUTE;
               const ModeIcon = modeInfo.icon;
@@ -740,7 +740,7 @@ export default function AutoPayPage() {
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {filteredPlans.map((plan) => {
             const cycleKeys = Object.keys(plan.cycles);
             const activeCycleKey = planCycles[plan.planCode] || cycleKeys[0];
@@ -837,7 +837,7 @@ export default function AutoPayPage() {
       </div>
 
       {/* Upcoming Renewals & Payment History */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-3 text-sm font-bold">Upcoming Renewals</h2>
           <div className="space-y-2">
@@ -904,8 +904,8 @@ export default function AutoPayPage() {
 
       {/* Configure / Edit AutoPay Mandate & Instructions Modal */}
       {modalState && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md">
-          <Card variant="glass" className="max-h-[90vh] w-full max-w-lg overflow-y-auto space-y-4" padding="p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-md sm:p-4">
+          <Card variant="glass" className="max-h-[90dvh] w-full max-w-lg overflow-y-auto space-y-4" padding="p-4 sm:p-6">
             <div className="flex items-start justify-between gap-3 border-b border-[var(--sp-border)]/70 pb-3">
               <div>
                 <span className="sp-glass-pill mb-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--sp-primary-ink)]">
@@ -934,7 +934,7 @@ export default function AutoPayPage() {
 
             <form onSubmit={handleModalSubmit} className="space-y-4 text-xs">
               {modalState.mode === 'custom' ? (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block font-semibold">Subscription Name</label>
                     <input
@@ -1057,7 +1057,7 @@ export default function AutoPayPage() {
               </div>
 
               {/* Mandate Safeguards */}
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold">Max Debit Limit (₹)</label>
                   <input

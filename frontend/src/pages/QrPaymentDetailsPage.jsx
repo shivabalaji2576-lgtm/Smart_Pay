@@ -147,7 +147,7 @@ export default function QrPaymentDetailsPage() {
       <QrPaymentProgress currentStep={2} />
 
       <Card variant="glass" animateIn className="space-y-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-[var(--sp-text)] dark:text-white">
               QR Payment Details
@@ -163,15 +163,15 @@ export default function QrPaymentDetailsPage() {
 
         {/* Recipient Summary Card */}
         <div className="sp-glass-teal-card relative overflow-hidden rounded-2xl p-4 text-white">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-base font-extrabold text-white backdrop-blur-sm">
                 {initials}
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-xs uppercase tracking-wider text-teal-100/90">Paying to</p>
-                <p className="text-base font-extrabold text-white">{intent.recipientName}</p>
-                <p className="font-mono text-xs text-teal-100">
+                <p className="truncate text-base font-extrabold text-white">{intent.recipientName}</p>
+                <p className="break-all font-mono text-xs text-teal-100">
                   {qrMeta.pa || intent.recipientIdentifier}
                 </p>
               </div>

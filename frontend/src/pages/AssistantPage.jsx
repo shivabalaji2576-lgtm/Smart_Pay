@@ -53,8 +53,8 @@ export default function AssistantPage() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-4">
-      <div className="space-y-4 lg:col-span-1">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
+      <div className="min-w-0 space-y-4 lg:col-span-1">
         <Card>
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-[var(--sp-accent-ink)]" />
@@ -88,28 +88,28 @@ export default function AssistantPage() {
         </Card>
       </div>
 
-      <Card className="flex h-[620px] flex-col lg:col-span-3" padding="p-0">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-center gap-2.5">
+      <Card className="flex h-[68dvh] min-h-[420px] flex-col lg:col-span-3 lg:h-[620px]" padding="p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sp-border)] px-4 py-3 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white"
               style={{ background: 'var(--sp-hero-gradient)' }}
             >
               <Bot className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="text-base font-extrabold">SmartPay AI Financial Assistant</h1>
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-base font-extrabold">SmartPay AI Financial Assistant</h1>
               <p className="text-xs text-[var(--sp-muted)]">Ask natural questions about your simulated account</p>
             </div>
           </div>
           <Badge tone="indigo">Read-Only Insights</Badge>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+        <div className="flex-1 space-y-4 overflow-y-auto p-3.5 sm:p-5">
           {messages.map((m, i) => (
             <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
-                className={`max-w-[80%] whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                className={`max-w-[88%] break-words whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[80%] sm:px-4 sm:py-3 ${
                   m.role === 'user'
                     ? 'sp-btn-primary bg-[var(--sp-primary)] text-white'
                     : 'bg-slate-100 text-[var(--sp-text)] dark:bg-slate-800 dark:text-slate-100'
@@ -145,19 +145,19 @@ export default function AssistantPage() {
             e.preventDefault();
             sendMessage();
           }}
-          className="flex items-center gap-3 border-t border-slate-200 p-4 dark:border-slate-800"
+          className="flex items-center gap-2 border-t border-[var(--sp-border)] p-3 sm:gap-3 sm:p-4"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask SmartPay Assistant..."
-            className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm outline-none focus:border-[var(--sp-primary)] dark:border-slate-700 dark:bg-slate-900"
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-[var(--sp-primary)] dark:border-slate-700 dark:bg-slate-900 sm:px-4"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="flex items-center gap-2 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            className="flex shrink-0 items-center gap-2 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3.5 py-2.5 text-sm font-bold text-white disabled:opacity-50 sm:px-4"
           >
             <Send className="h-4 w-4" />
             <span>Send</span>

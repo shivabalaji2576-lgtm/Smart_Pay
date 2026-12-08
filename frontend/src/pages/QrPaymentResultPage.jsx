@@ -199,27 +199,27 @@ export default function QrPaymentResultPage() {
             <Badge status={status}>{status}</Badge>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Recipient Name</span>
-            <span className="font-bold text-[var(--sp-text)] dark:text-white">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Recipient Name</span>
+            <span className="min-w-0 break-words text-right font-bold text-[var(--sp-text)] dark:text-white">
               {transaction?.recipientName || intent.recipientName}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Recipient UPI / ID</span>
-            <span className="font-mono font-semibold text-[var(--sp-text)] dark:text-white">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Recipient UPI / ID</span>
+            <span className="min-w-0 break-all text-right font-mono font-semibold text-[var(--sp-text)] dark:text-white">
               {transaction?.recipientIdentifier || intent.recipientIdentifier}
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Transaction ID</span>
-            <span className="font-mono font-semibold text-[var(--sp-text)] dark:text-white">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Transaction ID</span>
+            <span className="min-w-0 break-all text-right font-mono font-semibold text-[var(--sp-text)] dark:text-white">
               {transaction?.referenceId || intent.intentRef}
             </span>
           </div>
           {transaction?.transferId && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--sp-muted)] dark:text-slate-300">Transfer ID</span>
-              <span className="font-mono font-semibold text-[var(--sp-text)] dark:text-white">
+              <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Transfer ID</span>
+              <span className="min-w-0 break-all text-right font-mono font-semibold text-[var(--sp-text)] dark:text-white">
                 {transaction.transferId}
               </span>
             </div>

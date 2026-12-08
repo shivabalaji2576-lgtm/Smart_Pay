@@ -63,7 +63,7 @@ export default function PaymentProgressBar({ currentStep = 1, trustSkipped = fal
                     }
                   : undefined
               }
-              className={`flex items-center gap-1.5 rounded-xl border px-2 py-1.5 text-[11px] font-semibold backdrop-blur-xs ${
+              className={`flex items-center gap-1 rounded-xl border px-1.5 py-1.5 text-[10px] font-semibold backdrop-blur-xs sm:gap-1.5 sm:px-2 sm:text-[11px] ${
                 active
                   ? 'font-bold shadow-sm'
                   : skipped

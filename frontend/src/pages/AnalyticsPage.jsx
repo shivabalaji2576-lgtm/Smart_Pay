@@ -28,7 +28,7 @@ import { formatINR } from '../utils/format';
 
 export default function AnalyticsPage() {
   const reduced = useReducedMotion();
-  const { chartColors, paletteMeta, isDark } = useSmartPayTheme();
+  const { chartColors, paletteMeta, isDark, isPhoneUI } = useSmartPayTheme();
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState(null);
   const [monthly, setMonthly] = useState([]);
@@ -105,17 +105,17 @@ export default function AnalyticsPage() {
 
       {/* KPIs */}
       <StaggerItem>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-5">
           {[
             { label: 'Monthly Spending', val: overview?.totalMonthlySpending },
             { label: 'Incoming Money', val: overview?.totalIncoming },
             { label: 'Recharge Spending', val: overview?.rechargeSpending },
             { label: 'Utility Spending', val: overview?.utilitySpending },
-            { label: 'Subscriptions', val: overview?.subscriptionSpending },
+            { label: 'Subscriptions', val: overview?.subscriptionSpending, wide: true },
           ].map((k) => (
-            <Card key={k.label} padding="p-4">
-              <p className="text-xs font-semibold text-[var(--sp-muted)]">{k.label}</p>
-              <p className="mt-1 text-xl font-extrabold text-[var(--sp-text)]">
+            <Card key={k.label} padding="p-3.5 sm:p-4" className={k.wide ? 'col-span-2 lg:col-span-1' : ''}>
+              <p className="text-[11px] font-semibold text-[var(--sp-muted)] sm:text-xs">{k.label}</p>
+              <p className="mt-1 text-lg font-extrabold text-[var(--sp-text)] sm:text-xl">
                 {overview ? <AnimatedAmount value={k.val} /> : '—'}
               </p>
             </Card>
@@ -126,12 +126,12 @@ export default function AnalyticsPage() {
       {/* Charts */}
       <StaggerItem>
         {loading ? (
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <SkeletonCard lines={6} />
             <SkeletonCard lines={6} />
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card>
               <h2 className="mb-4 text-sm font-bold">Monthly Income vs Expense</h2>
               <div className="h-64 w-full">
@@ -173,17 +173,23 @@ export default function AnalyticsPage() {
                       dataKey="amount"
                       nameKey="category"
                       cx="50%"
-                      cy="50%"
-                      outerRadius={85}
+                      cy={isPhoneUI ? '45%' : '50%'}
+                      outerRadius={isPhoneUI ? 64 : 85}
                       isAnimationActive={!reduced}
                       animationDuration={750}
-                      label={({ category, percent }) => `${category} ${(percent * 100).toFixed(0)}%`}
+                      labelLine={!isPhoneUI}
+                      label={
+                        isPhoneUI
+                          ? false
+                          : ({ category, percent }) => `${category} ${(percent * 100).toFixed(0)}%`
+                      }
                     >
                       {categories.map((_, idx) => (
                         <Cell key={idx} fill={chartColors[idx % chartColors.length]} />
                       ))}
                     </Pie>
                     <Tooltip formatter={(v) => formatINR(v)} contentStyle={tooltipStyle} />
+                    {isPhoneUI && <Legend wrapperStyle={{ fontSize: '11px' }} />}
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -200,11 +206,11 @@ export default function AnalyticsPage() {
               <h2 className="text-base font-bold">Monthly Budget Limits</h2>
               <p className="text-xs text-[var(--sp-muted)]">Track spending usage and receive warnings at 80% threshold</p>
             </div>
-            <form onSubmit={handleSaveBudget} className="flex flex-wrap gap-2">
+            <form onSubmit={handleSaveBudget} className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
               <select
                 value={budgetForm.category}
                 onChange={(e) => setBudgetForm({ ...budgetForm, category: e.target.value })}
-                className="sp-input rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)] sm:w-auto"
               >
                 <option value="OVERALL">OVERALL MONTHLY</option>
                 {['FOOD', 'SHOPPING', 'RECHARGE', 'UTILITIES', 'SUBSCRIPTION', 'TRANSFER', 'EDUCATION', 'FASTAG'].map(
@@ -222,15 +228,15 @@ export default function AnalyticsPage() {
                 value={budgetForm.limitAmount}
                 onChange={(e) => setBudgetForm({ ...budgetForm, limitAmount: e.target.value })}
                 placeholder="Limit (₹)"
-                className="sp-input w-32 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)] sm:w-32"
               />
-              <MotionButton type="submit" className="flex items-center gap-1 rounded-xl px-4 py-2 text-xs font-bold">
+              <MotionButton type="submit" className="flex w-full items-center justify-center gap-1 rounded-xl px-4 py-2 text-xs font-bold sm:w-auto">
                 <Plus className="h-3.5 w-3.5" /> Set Budget
               </MotionButton>
             </form>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {budgets.map((b) => (
               <div
                 key={b._id}

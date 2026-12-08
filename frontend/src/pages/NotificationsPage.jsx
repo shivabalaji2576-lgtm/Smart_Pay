@@ -110,11 +110,11 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
           <Card>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--sp-muted)]" />
                 <input
                   type="text"
@@ -125,28 +125,30 @@ export default function NotificationsPage() {
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs dark:border-slate-700 dark:bg-slate-900"
                 />
               </div>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-              >
-                <option value="">All Categories</option>
-                <option value="PAYMENT">Payment</option>
-                <option value="SECURITY">Security</option>
-                <option value="RECHARGE_BILL">Recharge & Bills</option>
-                <option value="SUBSCRIPTION">Subscriptions</option>
-                <option value="SUPPORT">Support</option>
-                <option value="SYSTEM">System</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => setShowArchived(!showArchived)}
-                className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-                  showArchived ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]' : 'border-slate-200 dark:border-slate-700'
-                }`}
-              >
-                {showArchived ? 'Viewing Archived' : 'Show Archived'}
-              </button>
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <option value="">All Categories</option>
+                  <option value="PAYMENT">Payment</option>
+                  <option value="SECURITY">Security</option>
+                  <option value="RECHARGE_BILL">Recharge & Bills</option>
+                  <option value="SUBSCRIPTION">Subscriptions</option>
+                  <option value="SUPPORT">Support</option>
+                  <option value="SYSTEM">System</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowArchived(!showArchived)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                    showArchived ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]' : 'border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {showArchived ? 'Viewing Archived' : 'Show Archived'}
+                </button>
+              </div>
             </div>
           </Card>
 
@@ -171,7 +173,12 @@ export default function NotificationsPage() {
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        {!n.isRead && <span className="h-2 w-2 rounded-full sp-btn-primary bg-[var(--sp-primary)]" />}
+                        {!n.isRead && (
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: 'var(--sp-primary)' }}
+                          />
+                        )}
                         <span className="text-sm font-bold">{n.title}</span>
                         <Badge tone={n.category === 'SECURITY' ? 'error' : 'indigo'}>{n.category}</Badge>
                       </div>

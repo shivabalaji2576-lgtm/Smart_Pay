@@ -163,7 +163,7 @@ export default function QrPaymentConfirmPage() {
       <QrPaymentProgress currentStep={4} />
 
       <Card variant="glass" animateIn className="space-y-5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-[var(--sp-text)] dark:text-white">
               Confirm & Pay
@@ -186,10 +186,10 @@ export default function QrPaymentConfirmPage() {
                 {formatINR(intent.totalPayable)}
               </p>
             </div>
-            <div className="text-right">
+            <div className="min-w-0 text-left sm:text-right">
               <p className="text-[11px] uppercase tracking-wider text-teal-100/90">To Recipient</p>
-              <p className="text-base font-extrabold">{intent.recipientName}</p>
-              <p className="font-mono text-xs text-teal-100">{intent.recipientIdentifier}</p>
+              <p className="truncate text-base font-extrabold">{intent.recipientName}</p>
+              <p className="break-all font-mono text-xs text-teal-100">{intent.recipientIdentifier}</p>
             </div>
           </div>
         </div>
@@ -205,15 +205,15 @@ export default function QrPaymentConfirmPage() {
           </div>
           {qrMeta.tr && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--sp-muted)] dark:text-slate-300">QR Reference</span>
-              <span className="font-mono font-semibold text-[var(--sp-text)] dark:text-white">
+              <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">QR Reference</span>
+              <span className="min-w-0 break-all text-right font-mono font-semibold text-[var(--sp-text)] dark:text-white">
                 {qrMeta.tr}
               </span>
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Payment Reference</span>
-            <span className="font-mono font-semibold text-[var(--sp-text)] dark:text-white">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Payment Reference</span>
+            <span className="min-w-0 break-all text-right font-mono font-semibold text-[var(--sp-text)] dark:text-white">
               {intent.intentRef}
             </span>
           </div>

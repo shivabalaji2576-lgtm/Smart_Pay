@@ -154,10 +154,10 @@ export default function HomeDashboardPage() {
       {!user?.hasTransactionPin && (
         <StaggerItem>
           <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs text-[var(--sp-text)]"
+            className="sp-surface flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs text-[var(--sp-text)]"
             style={{
-              backgroundColor: 'var(--sp-warning-soft)',
-              borderColor: 'color-mix(in srgb, var(--sp-warning) 40%, transparent)',
+              backgroundColor: 'color-mix(in srgb, var(--sp-warning) 18%, var(--sp-surface))',
+              borderColor: 'color-mix(in srgb, var(--sp-warning) 45%, transparent)',
             }}
           >
             <span>
@@ -175,8 +175,8 @@ export default function HomeDashboardPage() {
 
       {/* Welcome & Wallet Hero */}
       <StaggerItem>
-        <div className="grid gap-5 lg:grid-cols-3">
-          <div className="sp-balance-card relative overflow-hidden rounded-2xl p-5 sm:p-6 text-white lg:col-span-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="sp-balance-card relative min-w-0 overflow-hidden rounded-2xl p-5 sm:p-6 text-white lg:col-span-2">
             {/* Subtle theme accent orbs */}
             <div
               className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full opacity-35 blur-2xl"
@@ -240,33 +240,34 @@ export default function HomeDashboardPage() {
               </div>
             </div>
 
-            <div className="relative mt-6 grid grid-cols-3 gap-3 rounded-xl bg-black/20 p-3.5 text-xs backdrop-blur-xs">
-              <div>
-                <p className="text-white/80">Monthly Spending</p>
-                <p className="mt-0.5 text-base font-bold">
+            <div className="relative mt-5 grid grid-cols-3 gap-2 rounded-xl bg-black/25 p-3 text-[11px] backdrop-blur-xs sm:mt-6 sm:gap-3 sm:p-3.5 sm:text-xs">
+              <div className="min-w-0">
+                <p className="truncate text-white/80">Monthly Spending</p>
+                <p className="mt-0.5 truncate text-sm font-bold sm:text-base">
                   {overview ? <AnimatedAmount value={overview.totalMonthlySpending} /> : '—'}
                 </p>
               </div>
-              <div>
-                <p className="text-white/80">Money Received</p>
-                <p className="mt-0.5 text-base font-bold">
+              <div className="min-w-0">
+                <p className="truncate text-white/80">Money Received</p>
+                <p className="mt-0.5 truncate text-sm font-bold sm:text-base">
                   {overview ? <AnimatedAmount value={overview.totalIncoming} /> : '—'}
                 </p>
               </div>
-              <div>
-                <p className="text-white/80">
-                  {linkedBanks?.[0] ? `Linked Bank (••••${linkedBanks[0].accountLast4})` : 'Unread Alerts'}
+              <div className="min-w-0">
+                <p className="truncate text-white/80">
+                  {linkedBanks?.[0] ? `Bank ••••${linkedBanks[0].accountLast4}` : 'Unread Alerts'}
                 </p>
                 {linkedBanks?.[0] ? (
                   <button
                     type="button"
                     onClick={() => navigate(`/bank-balance?bank=${encodeURIComponent(linkedBanks[0]._id)}`)}
-                    className="mt-0.5 text-sm font-bold text-white underline-offset-2 hover:underline"
+                    className="mt-0.5 text-xs font-bold text-white underline-offset-2 hover:underline sm:text-sm"
                   >
-                    Check Balance →
+                    <span className="hidden sm:inline">Check Balance →</span>
+                    <span className="sm:hidden">Check →</span>
                   </button>
                 ) : (
-                  <p className="mt-0.5 text-base font-bold">{unreadCount}</p>
+                  <p className="mt-0.5 text-sm font-bold sm:text-base">{unreadCount}</p>
                 )}
               </div>
             </div>
@@ -364,18 +365,18 @@ export default function HomeDashboardPage() {
               {linkedBanks.map((bank) => (
                 <div
                   key={bank._id}
-                  className="sp-surface flex items-center gap-4 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3.5 py-2 text-xs"
+                  className="sp-surface flex w-full items-center justify-between gap-3 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3.5 py-2 text-xs sm:w-auto sm:gap-4"
                 >
-                  <div>
-                    <p className="font-bold">{bank.bankName}</p>
-                    <p className="font-mono text-[11px] text-[var(--sp-muted)]">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold">{bank.bankName}</p>
+                    <p className="truncate font-mono text-[11px] text-[var(--sp-muted)]">
                       A/C ••••{bank.accountLast4} • {bank.ifscCode}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => navigate(`/bank-balance?bank=${encodeURIComponent(bank._id)}`)}
-                    className="rounded-lg px-2.5 py-1.5 text-[11px] font-bold"
+                    className="shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-bold"
                     style={{ backgroundColor: 'var(--sp-primary-soft)', color: 'var(--sp-primary-ink)' }}
                   >
                     Check Balance →
@@ -399,7 +400,7 @@ export default function HomeDashboardPage() {
             <h2 className="text-base font-bold">Quick Actions — Recharges, Bills & Transfers</h2>
             <span className="text-xs text-[var(--sp-muted)]">Simulated Services</span>
           </div>
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 sm:grid-cols-4 md:grid-cols-6">
             {QUICK_ACTIONS.map((action) => {
               const Icon = action.icon;
               return (
@@ -410,12 +411,12 @@ export default function HomeDashboardPage() {
                   whileHover={reduced ? undefined : { y: -3, scale: 1.03 }}
                   whileTap={reduced ? undefined : { scale: 0.96 }}
                   transition={{ type: 'spring', stiffness: 450, damping: 24 }}
-                  className="sp-surface group flex flex-col items-center rounded-2xl border border-[var(--sp-border)] p-3 text-center hover:border-[var(--sp-primary)] hover:shadow-md"
+                  className="sp-surface group flex flex-col items-center rounded-2xl border border-[var(--sp-border)] p-2.5 text-center hover:border-[var(--sp-primary)] hover:shadow-md sm:p-3"
                 >
-                  <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${action.color}`}>
-                    <Icon className="h-5 w-5" />
+                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl sm:h-10 sm:w-10 ${action.color}`}>
+                    <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                   </div>
-                  <span className="mt-2 text-xs font-semibold text-[var(--sp-text)]">{action.label}</span>
+                  <span className="mt-1.5 text-[11px] font-semibold leading-tight text-[var(--sp-text)] sm:mt-2 sm:text-xs">{action.label}</span>
                 </motion.button>
               );
             })}
@@ -425,7 +426,7 @@ export default function HomeDashboardPage() {
 
       {/* Charts + Upcoming Bills + AutoPay */}
       <StaggerItem>
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
           <Card className="lg:col-span-2">
             <div className="mb-4 flex items-center justify-between">
               <div>
@@ -576,10 +577,10 @@ export default function HomeDashboardPage() {
         ) : (
           <div className="divide-y divide-[var(--sp-border)]">
             {recentTxns.map((t) => (
-              <div key={t._id} className="flex items-center justify-between py-3">
-                <div className="flex items-center gap-3">
+              <div key={t._id} className="flex items-center justify-between gap-2.5 py-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                   <div
-                    className="flex h-9 w-9 items-center justify-center rounded-xl"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
                     style={
                       t.direction === 'CREDIT'
                         ? { backgroundColor: 'var(--sp-success-soft)', color: 'var(--sp-success-ink)' }
@@ -592,14 +593,14 @@ export default function HomeDashboardPage() {
                       <ArrowUpRight className="h-4 w-4" />
                     )}
                   </div>
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--sp-text)]">{t.recipientName || t.description}</p>
-                    <p className="text-xs text-[var(--sp-muted)]">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[var(--sp-text)]">{t.recipientName || t.description}</p>
+                    <p className="truncate text-xs text-[var(--sp-muted)]">
                       {t.referenceId} • {formatDate(t.createdAt)}
                     </p>
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="shrink-0 text-right">
                   <p
                     className="text-sm font-bold"
                     style={{
@@ -620,7 +621,7 @@ export default function HomeDashboardPage() {
 
       {/* Rewards & Partner Service Placements */}
       <StaggerItem>
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <AdCarousel placement="REWARDS_REFERRAL" heading="Rewards & Referrals" compact />
         <AdCarousel placement="PARTNER_SERVICES" heading="Partner Services" compact />
       </div>

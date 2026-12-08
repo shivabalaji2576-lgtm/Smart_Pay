@@ -276,10 +276,10 @@ export default function BankBalanceProviderAuthPage() {
       <StaggerItem>
         <Card
           className="space-y-5 border-2"
-          padding="p-6"
+          padding="p-4 sm:p-6"
         >
           {/* Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--sp-border)] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sp-border)] pb-3">
             <div className="flex items-center gap-2.5">
               <div
                 className="flex h-10 w-10 items-center justify-center rounded-xl text-white"
@@ -415,7 +415,7 @@ export default function BankBalanceProviderAuthPage() {
             ) : (
               /* Step B: Enter 4-Digit Simulated SmartPay PIN */
               <form onSubmit={handleVerifySimulatedPin} className="space-y-4">
-                <div className="flex items-center justify-center gap-3">
+                <div className="flex items-center justify-center gap-2 sm:gap-3">
                   {[0, 1, 2, 3].map((idx) => (
                     <input
                       key={idx}
@@ -429,7 +429,7 @@ export default function BankBalanceProviderAuthPage() {
                       onChange={(e) => handleBoxChange(idx, e.target.value)}
                       onKeyDown={(e) => handleBoxKeyDown(idx, e)}
                       aria-label={`Simulated balance PIN digit ${idx + 1}`}
-                      className="sp-input h-13 w-12 rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-xl font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)]"
+                      className="sp-input h-12 w-11 rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-xl font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)] sm:h-13 sm:w-12"
                     />
                   ))}
                 </div>

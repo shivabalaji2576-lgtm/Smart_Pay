@@ -67,7 +67,7 @@ export function MerchantPortalPage() {
       </StaggerItem>
 
       <StaggerItem>
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="flex flex-col items-center text-center">
           <h2 className="text-sm font-bold">Verified Merchant QR</h2>
           <p className="mt-1 text-xs text-[var(--sp-muted)]">QR Destination ID: {merchant.qrDestinationId}</p>
@@ -107,7 +107,7 @@ export function MerchantPortalPage() {
                   value={taxId}
                   onChange={(e) => setTaxId(e.target.value)}
                   placeholder="Tax / GSTIN Ref"
-                  className="w-44 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 sm:w-44"
                 />
                 <button type="submit" className="rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2 text-xs font-bold text-white">
                   Submit
@@ -120,12 +120,12 @@ export function MerchantPortalPage() {
             <h3 className="mb-2 text-xs font-bold uppercase text-[var(--sp-muted)]">Recent Customer Payments</h3>
             <div className="space-y-2">
               {incomingTransactions.slice(0, 6).map((t) => (
-                <div key={t._id} className="flex items-center justify-between rounded-xl bg-slate-50 p-2.5 text-xs dark:bg-slate-800/60">
-                  <div>
-                    <p className="font-bold">{t.recipientName || t.recipientIdentifier}</p>
-                    <p className="text-[10px] text-[var(--sp-muted)]">{t.referenceId} • {formatDateTime(t.createdAt)}</p>
+                <div key={t._id} className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs dark:bg-slate-800/60">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold">{t.recipientName || t.recipientIdentifier}</p>
+                    <p className="truncate text-[10px] text-[var(--sp-muted)]">{t.referenceId} • {formatDateTime(t.createdAt)}</p>
                   </div>
-                  <span className="font-bold text-[var(--sp-success-ink)]">+{formatINR(t.amount)}</span>
+                  <span className="shrink-0 font-bold text-[var(--sp-success-ink)]">+{formatINR(t.amount)}</span>
                 </div>
               ))}
             </div>
@@ -218,7 +218,7 @@ export function AdminDashboardPage() {
       </div>
 
       {stats && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
             { label: 'Total Users', val: stats.totalUsers, isINR: false },
             { label: 'Simulated Txns', val: stats.totalTransactions, isINR: false },
@@ -303,7 +303,7 @@ export function AdminDashboardPage() {
       )}
 
       {isAdmin && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card className="space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <ShieldCheck className="h-4 w-4 text-[var(--sp-accent-ink)]" /> Merchant Verifications

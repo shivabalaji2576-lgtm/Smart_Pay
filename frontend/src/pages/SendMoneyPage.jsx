@@ -274,13 +274,13 @@ export default function SendMoneyPage() {
               borderColor: 'color-mix(in srgb, var(--sp-primary) 30%, transparent)',
             }}
           >
-            <div className="flex items-start gap-2.5">
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <QrCode className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--sp-primary-ink)' }} />
-              <div>
-                <p className="font-extrabold text-[var(--sp-text)]">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-extrabold text-[var(--sp-text)]">
                   {qrPayeeName ? `Paying via QR: ${qrPayeeName}` : 'Scanned Payment QR Ready'}
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] text-[var(--sp-muted)]">
+                <p className="mt-0.5 break-all font-mono text-[11px] text-[var(--sp-muted)]">
                   {recipientIdentifier}
                 </p>
                 {qrScheme && (

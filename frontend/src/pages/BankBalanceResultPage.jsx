@@ -63,7 +63,7 @@ export default function BankBalanceResultPage() {
     <StaggerContainer className="mx-auto max-w-md space-y-5 py-4">
       <StaggerItem>
         <FailureShakeEffect shakeKey={!isSuccess ? enquiry.id || 1 : 0}>
-          <Card className="space-y-5" padding="p-7">
+          <Card className="space-y-5" padding="p-4 sm:p-7">
             <div className="flex flex-col items-center text-center">
               {isSuccess ? (
                 <SuccessCheckWithConfetti size={64} />
@@ -121,8 +121,8 @@ export default function BankBalanceResultPage() {
                 <span className="font-mono">{enquiry.ifscCode}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--sp-muted)]">Enquiry Reference</span>
-                <span className="font-mono font-semibold">{enquiry.enquiryRef}</span>
+                <span className="shrink-0 text-[var(--sp-muted)]">Enquiry Reference</span>
+                <span className="min-w-0 break-all text-right font-mono font-semibold">{enquiry.enquiryRef}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[var(--sp-muted)]">Checked At</span>

@@ -78,7 +78,7 @@ export default function BankBalancePage() {
 
       <StaggerItem>
         <Card className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <Landmark className="h-4 w-4" style={{ color: 'var(--sp-primary-ink)' }} />
               Select Linked Bank Account
@@ -129,26 +129,27 @@ export default function BankBalancePage() {
                         : 'border-[var(--sp-border)] bg-[var(--sp-surface-muted)] hover:border-[var(--sp-primary)]/50'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-3.5">
                       <div
-                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--sp-surface)] shadow-xs"
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--sp-surface)] shadow-xs"
                         style={{ color: 'var(--sp-primary-ink)' }}
                       >
                         <Building2 className="h-5 w-5" />
                       </div>
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-bold text-[var(--sp-text)]">
+                          <p className="truncate text-sm font-bold text-[var(--sp-text)]">
                             {acc.bankName}
                           </p>
                           {acc.isPrimary && <Badge tone="teal">Primary</Badge>}
                         </div>
-                        <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--sp-muted)]">
-                          A/C {acc.maskedAccountNumber} • IFSC {acc.ifscCode}
-                        </p>
+                        <div className="mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-xs font-semibold text-[var(--sp-muted)]">
+                          <span className="whitespace-nowrap">A/C {acc.maskedAccountNumber}</span>
+                          <span className="whitespace-nowrap">• IFSC {acc.ifscCode}</span>
+                        </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex shrink-0 items-center gap-2">
                       {selected && <CheckCircle2 className="h-5 w-5" style={{ color: 'var(--sp-primary-ink)' }} />}
                     </div>
                   </motion.button>

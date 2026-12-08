@@ -103,7 +103,7 @@ export default function SendMoneyReviewPage() {
 
       <PaymentProgressBar currentStep={2} />
 
-      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-6">
+      <Card variant="glass" className="mx-auto max-w-lg space-y-5" padding="p-4 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)]">
@@ -125,12 +125,12 @@ export default function SendMoneyReviewPage() {
 
         <div className="sp-glass-summary space-y-3 rounded-2xl p-4 text-xs">
           <div className="flex justify-between gap-2">
-            <span className="text-[var(--sp-muted)]">Recipient Name</span>
-            <span className="font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
+            <span className="shrink-0 text-[var(--sp-muted)]">Recipient Name</span>
+            <span className="min-w-0 break-words text-right font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-[var(--sp-muted)]">Recipient Identifier</span>
-            <span className="font-mono font-semibold">{intent.recipientIdentifier}</span>
+            <span className="shrink-0 text-[var(--sp-muted)]">Recipient Identifier</span>
+            <span className="min-w-0 break-all text-right font-mono font-semibold">{intent.recipientIdentifier}</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--sp-muted)]">Recipient Channel</span>

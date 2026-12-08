@@ -89,7 +89,7 @@ export default function SendMoneyResultPage() {
 
       <StaggerItem>
         <FailureShakeEffect shakeKey={isFailed ? transaction._id : 0}>
-          <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
+          <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-4 sm:p-7">
             <div className="flex flex-col items-center text-center">
               {isSuccess ? (
                 <SuccessCheckWithConfetti size={64} />
@@ -116,16 +116,16 @@ export default function SendMoneyResultPage() {
 
             <div className="sp-glass-summary space-y-2.5 rounded-2xl p-4 text-xs">
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--sp-muted)]">Recipient Name</span>
-                <span className="text-right font-bold">{transaction.recipientName}</span>
+                <span className="shrink-0 text-[var(--sp-muted)]">Recipient Name</span>
+                <span className="min-w-0 break-words text-right font-bold">{transaction.recipientName}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--sp-muted)]">Recipient Identifier</span>
-                <span className="font-mono text-[var(--sp-muted)]">{transaction.recipientIdentifier}</span>
+                <span className="shrink-0 text-[var(--sp-muted)]">Recipient Identifier</span>
+                <span className="min-w-0 break-all text-right font-mono text-[var(--sp-muted)]">{transaction.recipientIdentifier}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-[var(--sp-muted)]">Transaction ID</span>
-                <span className="font-mono font-semibold">{transaction.referenceId}</span>
+                <span className="shrink-0 text-[var(--sp-muted)]">Transaction ID</span>
+                <span className="min-w-0 break-all text-right font-mono font-semibold">{transaction.referenceId}</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[var(--sp-muted)]">Date & Time</span>

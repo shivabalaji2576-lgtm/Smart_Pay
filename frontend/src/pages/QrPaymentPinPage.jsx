@@ -251,14 +251,16 @@ export default function QrPaymentPinPage() {
         ) : (
           <div className="space-y-4">
             {/* Masked PIN Digit Boxes */}
-            <div className="flex items-center justify-center gap-2.5">
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2.5">
               {Array.from({ length: expectedLength }).map((_, idx) => {
                 const char = pin[idx];
                 const isActive = pin.length === idx;
                 return (
                   <div
                     key={idx}
-                    className={`flex h-12 w-10 items-center justify-center rounded-xl border text-lg font-extrabold transition ${
+                    className={`flex ${
+                      expectedLength >= 6 ? 'h-11 w-9 sm:h-12 sm:w-10' : 'h-12 w-11 sm:w-12'
+                    } items-center justify-center rounded-xl border text-base font-extrabold transition sm:text-lg ${
                       isActive
                         ? 'border-teal-500 bg-white/85 text-slate-900 shadow-sm dark:bg-zinc-800/90 dark:text-white'
                         : char
@@ -274,7 +276,7 @@ export default function QrPaymentPinPage() {
                 type="button"
                 aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
                 onClick={() => setShowPin((s) => !s)}
-                className="ml-1 flex h-9 w-9 items-center justify-center rounded-xl border border-white/40 bg-white/40 text-[var(--sp-muted)] transition hover:brightness-105 dark:border-white/15 dark:bg-white/5"
+                className="ml-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/40 bg-white/40 text-[var(--sp-muted)] transition hover:brightness-105 dark:border-white/15 dark:bg-white/5 sm:ml-1"
               >
                 {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>

@@ -183,7 +183,7 @@ export default function ProfilePage() {
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold">Account Information</h2>
@@ -191,11 +191,11 @@ export default function ProfilePage() {
               {user?.isVerified ? 'Verified' : 'Unverified'}
             </Badge>
           </div>
-          <div className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-            <div><span className="text-[var(--sp-muted)]">Email:</span> <p className="font-semibold">{user?.email}</p></div>
-            <div><span className="text-[var(--sp-muted)]">Mobile:</span> <p className="font-semibold">{user?.mobile}</p></div>
-            <div><span className="text-[var(--sp-muted)]">SmartPay ID:</span> <p className="font-semibold">{user?.smartPayId}</p></div>
-            <div><span className="text-[var(--sp-muted)]">Role:</span> <p className="font-semibold">{user?.role}</p></div>
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60 sm:grid-cols-2">
+            <div className="min-w-0"><span className="text-[var(--sp-muted)]">Email:</span> <p className="break-all font-semibold">{user?.email}</p></div>
+            <div className="min-w-0"><span className="text-[var(--sp-muted)]">Mobile:</span> <p className="font-semibold">{user?.mobile}</p></div>
+            <div className="min-w-0"><span className="text-[var(--sp-muted)]">SmartPay ID:</span> <p className="break-all font-semibold">{user?.smartPayId}</p></div>
+            <div className="min-w-0"><span className="text-[var(--sp-muted)]">Role:</span> <p className="font-semibold">{user?.role}</p></div>
           </div>
 
           <form onSubmit={handleUpdateProfile} className="space-y-4">
@@ -299,16 +299,16 @@ export default function ProfilePage() {
 
           <form onSubmit={handleDeleteAccount} className="border-t border-slate-200 pt-3 dark:border-slate-800">
             <p className="mb-2 text-xs font-bold text-[var(--sp-error-ink)]">Delete Account (Requires Password Reauthentication)</p>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="password"
                 required
                 value={deletePw}
                 onChange={(e) => setDeletePw(e.target.value)}
                 placeholder="Confirm password"
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
               />
-              <button type="submit" className="rounded-xl bg-[var(--sp-error)] px-3 py-2 text-xs font-bold text-white">
+              <button type="submit" className="shrink-0 rounded-xl bg-[var(--sp-error)] px-3 py-2 text-xs font-bold text-white">
                 Delete Account
               </button>
             </div>
@@ -317,19 +317,19 @@ export default function ProfilePage() {
       </div>
 
       {/* Beneficiaries & Devices */}
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="space-y-3">
           <h3 className="flex items-center gap-2 text-sm font-bold">
             <UserPlus className="h-4 w-4 text-[var(--sp-accent-ink)]" /> Saved Beneficiaries
           </h3>
-          <form onSubmit={handleAddBeneficiary} className="flex gap-2">
+          <form onSubmit={handleAddBeneficiary} className="flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
               required
               placeholder="Name"
               value={benForm.name}
               onChange={(e) => setBenForm({ ...benForm, name: e.target.value })}
-              className="w-1/3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 sm:w-1/3"
             />
             <input
               type="text"
@@ -337,9 +337,9 @@ export default function ProfilePage() {
               placeholder="SmartPay ID or Mobile"
               value={benForm.identifier}
               onChange={(e) => setBenForm({ ...benForm, identifier: e.target.value })}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
             />
-            <button type="submit" className="rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3 py-2 text-xs font-bold text-white">
+            <button type="submit" className="shrink-0 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2 text-xs font-bold text-white">
               Add
             </button>
           </form>

@@ -223,7 +223,7 @@ export default function AdminAdsManager() {
 
       {/* Analytics KPI Summary */}
       {summary && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="flex items-center justify-between rounded-xl bg-[var(--sp-primary-soft)] p-3.5 dark:bg-[var(--sp-primary-soft)]">
             <div>
               <p className="text-[11px] font-semibold text-[var(--sp-muted)]">Total Impressions</p>
@@ -277,7 +277,7 @@ export default function AdminAdsManager() {
           )}
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="mb-1 block text-[11px] font-semibold">Offer Title</label>
             <input
@@ -327,7 +327,7 @@ export default function AdminAdsManager() {
           />
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block text-[11px] font-semibold">CTA Button Label</label>
             <input
@@ -377,7 +377,7 @@ export default function AdminAdsManager() {
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block text-[11px] font-semibold">Start Date & Time</label>
             <input
@@ -442,7 +442,7 @@ export default function AdminAdsManager() {
             value={form.imageUrl}
             onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
             placeholder="Or image URL (/uploads/ads/... or https://...)"
-            className="min-w-[220px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+            className="min-w-0 w-full flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 sm:min-w-[220px]"
           />
           {form.imageUrl && (
             <img
@@ -503,7 +503,7 @@ export default function AdminAdsManager() {
               key={ad.id}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/50"
             >
-              <div className="flex min-w-[240px] flex-1 items-center gap-3">
+              <div className="flex min-w-0 w-full flex-1 items-center gap-3 sm:min-w-[240px]">
                 {ad.imageUrl ? (
                   <img
                     src={resolveBannerImageUrl(ad.imageUrl)}

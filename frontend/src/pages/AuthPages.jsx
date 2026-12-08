@@ -190,7 +190,7 @@ export function LoginPage() {
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="sp-surface grid w-full max-w-4xl overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-2xl md:grid-cols-2"
+        className="sp-surface grid w-full max-w-4xl grid-cols-1 overflow-hidden rounded-3xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-2xl md:grid-cols-2"
       >
         <div className={`sp-retro-hero relative flex flex-col justify-between overflow-hidden text-white ${isPhoneUI ? 'p-5' : 'p-8'}`}>
           {/* Retro-Futurism Horizon Sun & Perspective Grid Backdrop */}
@@ -276,7 +276,7 @@ export function LoginPage() {
           </div>
         </div>
 
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           <SmartPayLogo animateLogo />
           <div className="mt-5">
             <h2 className="text-xl font-bold text-[var(--sp-text)]">
@@ -678,7 +678,7 @@ export function RegisterPage() {
         </div>
       </div>
 
-      <Card className="w-full max-w-lg" padding="p-6 sm:p-8" animateIn>
+      <Card className="w-full max-w-lg" padding="p-5 sm:p-8" animateIn>
         <SmartPayLogo animateLogo />
 
         {/* 4-Step Stepper */}
@@ -1138,8 +1138,8 @@ export function RegisterPage() {
                   </div>
 
                   <p className="mt-3 text-xs text-[var(--sp-muted)]">Your Bank Account Number</p>
-                  <div className="mt-1 flex items-center justify-between gap-2 rounded-xl bg-[var(--sp-surface)] px-3.5 py-2.5 shadow-xs">
-                    <span className="font-mono text-lg font-extrabold tracking-wider text-[var(--sp-text)]">
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--sp-surface)] px-3.5 py-2.5 shadow-xs">
+                    <span className="break-all font-mono text-base font-extrabold tracking-wider text-[var(--sp-text)] sm:text-lg">
                       {formatAccountNumber(createdBank.simulatedAccountNumber)}
                     </span>
                     <button
@@ -1320,7 +1320,7 @@ export function ForgotPasswordPage() {
           <ThemeSwitcher />
         </div>
       </div>
-      <Card className="w-full max-w-md" padding="p-8" animateIn>
+      <Card className="w-full max-w-md" padding="p-5 sm:p-8" animateIn>
         <SmartPayLogo animateLogo />
         <h2 className="mt-5 text-xl font-bold text-[var(--sp-text)]">
           {step === 'request' ? 'Forgot Password' : 'Reset Your Password'}

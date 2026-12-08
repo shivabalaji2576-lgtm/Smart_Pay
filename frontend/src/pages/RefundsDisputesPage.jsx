@@ -76,7 +76,7 @@ export default function RefundsDisputesPage() {
         <p className="text-xs text-[var(--sp-muted)]">Request simulated refunds or raise transaction disputes</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="space-y-4">
           <h2 className="flex items-center gap-2 text-base font-bold">
             <RotateCcw className="h-4 w-4 text-[var(--sp-primary-ink)]" /> Request a Refund

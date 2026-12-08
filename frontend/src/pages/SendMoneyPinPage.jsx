@@ -231,7 +231,7 @@ export default function SendMoneyPinPage() {
       </StaggerItem>
 
       <StaggerItem>
-        <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
+        <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-4 sm:p-7">
           <div className="flex flex-col items-center text-center">
             <div
               className="flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -342,7 +342,7 @@ export default function SendMoneyPinPage() {
             <form onSubmit={handleVerifyPin} className="space-y-5">
               {/* 4 Separate PIN Boxes + Show/Hide Toggle */}
               <div className="space-y-3">
-                <div className="flex items-center justify-center gap-2.5">
+                <div className="flex items-center justify-center gap-1.5 sm:gap-2.5">
                   {Array.from({ length: expectedLength }).map((_, idx) => (
                     <input
                       key={idx}
@@ -358,9 +358,9 @@ export default function SendMoneyPinPage() {
                       onChange={(e) => handleBoxChange(idx, e.target.value)}
                       onKeyDown={(e) => handleBoxKeyDown(idx, e)}
                       aria-label={`SmartPay PIN digit ${idx + 1}`}
-                      className={`sp-input h-13 ${
-                        expectedLength === 6 ? 'w-11' : 'w-13'
-                      } rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-xl font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)]`}
+                      className={`sp-input ${
+                        expectedLength === 6 ? 'h-11 w-9 sm:h-13 sm:w-11' : 'h-12 w-12 sm:h-13 sm:w-13'
+                      } rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-lg font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)] sm:text-xl`}
                     />
                   ))}
                 </div>

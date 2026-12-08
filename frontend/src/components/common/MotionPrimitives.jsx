@@ -99,23 +99,23 @@ export function AmbientBackground() {
   const [imageFailed, setImageFailed] = useState(false);
 
   const photoFilter = isDark
-    ? 'saturate(0.88) brightness(0.82)'
-    : 'sepia(0.05) saturate(0.92) brightness(0.98)';
+    ? 'saturate(0.82) brightness(0.55) blur(3px)'
+    : 'sepia(0.04) saturate(0.88) brightness(1.03) blur(2px)';
 
   const diagonalOverlay = (() => {
     if (palette === 'retro-futurism') {
       return isDark
-        ? 'linear-gradient(135deg, rgba(16, 8, 28, 0.42) 0%, rgba(44, 16, 62, 0.3) 50%, rgba(8, 26, 38, 0.44) 100%)'
-        : 'linear-gradient(135deg, rgba(162, 28, 175, 0.08) 0%, rgba(109, 40, 217, 0.05) 50%, rgba(6, 182, 212, 0.08) 100%)';
+        ? 'linear-gradient(135deg, rgba(14, 8, 26, 0.72) 0%, rgba(36, 14, 52, 0.64) 50%, rgba(8, 22, 34, 0.74) 100%)'
+        : 'linear-gradient(135deg, rgba(250, 245, 255, 0.68) 0%, rgba(244, 242, 255, 0.62) 50%, rgba(236, 254, 255, 0.68) 100%)';
     }
     if (palette === 'sunset-energy') {
       return isDark
-        ? 'linear-gradient(135deg, rgba(32, 10, 16, 0.42) 0%, rgba(58, 24, 14, 0.3) 50%, rgba(14, 10, 12, 0.44) 100%)'
-        : 'linear-gradient(135deg, rgba(219, 39, 119, 0.07) 0%, rgba(249, 115, 22, 0.08) 52%, rgba(24, 24, 27, 0.09) 100%)';
+        ? 'linear-gradient(135deg, rgba(28, 10, 16, 0.72) 0%, rgba(44, 18, 14, 0.64) 50%, rgba(12, 10, 14, 0.74) 100%)'
+        : 'linear-gradient(135deg, rgba(255, 245, 248, 0.68) 0%, rgba(255, 248, 240, 0.62) 52%, rgba(248, 250, 252, 0.68) 100%)';
     }
     return isDark
-      ? 'linear-gradient(135deg, rgba(9, 9, 11, 0.3) 0%, rgba(14, 14, 18, 0.18) 50%, rgba(5, 5, 8, 0.36) 100%)'
-      : 'linear-gradient(135deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(9, 9, 11, 0.08) 100%)';
+      ? 'linear-gradient(135deg, rgba(9, 9, 13, 0.72) 0%, rgba(14, 14, 20, 0.62) 50%, rgba(6, 6, 10, 0.76) 100%)'
+      : 'linear-gradient(135deg, rgba(248, 250, 252, 0.66) 0%, rgba(244, 244, 246, 0.6) 50%, rgba(241, 245, 249, 0.68) 100%)';
   })();
 
   return (
@@ -290,7 +290,7 @@ export function StaggerItem({ children, className = '' }) {
           },
         },
       }}
-      className={className}
+      className={`min-w-0 ${className}`}
     >
       {children}
     </motion.div>

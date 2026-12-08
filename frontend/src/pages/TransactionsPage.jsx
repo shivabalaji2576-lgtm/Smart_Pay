@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Search, Download, Receipt, ArrowUpRight, ArrowDownLeft, RotateCcw } from 'lucide-react';
+import { Search, Download, Receipt, ArrowUpRight, ArrowDownLeft, RotateCcw, X } from 'lucide-react';
 import api from '../services/api';
 import { AnimatePresence } from 'framer-motion';
 import { Card, Badge, EmptyState, SkeletonCard } from '../components/common/UI';
@@ -23,11 +23,11 @@ export default function TransactionsPage() {
   const [selectedTxn, setSelectedTxn] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  async function loadTransactions(page = 1) {
+  async function loadTransactions(page = 1, activeFilters = filters) {
     setLoading(true);
     try {
       const params = { page, limit: 12 };
-      Object.entries(filters).forEach(([k, v]) => {
+      Object.entries(activeFilters).forEach(([k, v]) => {
         if (v) params[k] = v;
       });
       const res = await api.get('/transactions', { params });
@@ -70,68 +70,84 @@ export default function TransactionsPage() {
         </div>
       </StaggerItem>
 
-      {/* Filters */}
+      {/* Unified Search Bar with Integrated 3-Filter Strip */}
       <StaggerItem>
-      <Card>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="relative lg:col-span-2">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-[var(--sp-muted)]" />
+        <div className="sp-surface overflow-hidden rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] shadow-sm">
+          <div className="flex items-center gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5">
+            <Search className="h-4 w-4 shrink-0 text-[var(--sp-muted)]" />
             <input
               type="text"
               value={filters.search}
               onChange={(e) => setFilters({ ...filters, search: e.target.value })}
               onKeyDown={(e) => e.key === 'Enter' && loadTransactions(1)}
-              placeholder="Search reference ID, recipient, note..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs outline-none dark:border-slate-700 dark:bg-slate-900"
+              placeholder="Search ID, recipient, note..."
+              className="min-w-0 flex-1 bg-transparent py-1 text-xs font-medium text-[var(--sp-text)] outline-none placeholder:text-[var(--sp-muted)] sm:text-sm"
             />
+            {filters.search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  const next = { ...filters, search: '' };
+                  setFilters(next);
+                  loadTransactions(1, next);
+                }}
+                className="shrink-0 rounded-lg p-1 text-[var(--sp-muted)] hover:bg-[var(--sp-surface-muted)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <MotionButton
+              onClick={() => loadTransactions(1)}
+              className="!min-h-0 shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold"
+            >
+              Search
+            </MotionButton>
           </div>
 
-          <select
-            value={filters.status}
-            onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-          >
-            <option value="">All Statuses</option>
-            {['SUCCESS', 'FAILED', 'PENDING', 'REVERSED', 'REFUND_PENDING', 'REFUNDED'].map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filters.category}
-            onChange={(e) => setFilters({ ...filters, category: e.target.value })}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-          >
-            <option value="">All Categories</option>
-            {['TRANSFER', 'RECHARGE', 'UTILITIES', 'FOOD', 'SHOPPING', 'SUBSCRIPTION', 'EDUCATION', 'FASTAG', 'WALLET_TOPUP', 'REFUND'].map(
-              (c) => (
-                <option key={c} value={c}>
-                  {c}
+          <div className="grid grid-cols-3 divide-x divide-[var(--sp-border)] border-t border-[var(--sp-border)] bg-[var(--sp-surface-muted)]">
+            <select
+              aria-label="Filter by status"
+              value={filters.status}
+              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+              className="min-w-0 w-full cursor-pointer truncate bg-transparent px-2 py-2 text-[11px] font-semibold text-[var(--sp-text)] outline-none sm:px-3 sm:text-xs"
+            >
+              <option value="">All Status</option>
+              {['SUCCESS', 'FAILED', 'PENDING', 'REVERSED', 'REFUND_PENDING', 'REFUNDED'].map((s) => (
+                <option key={s} value={s}>
+                  {s}
                 </option>
-              )
-            )}
-          </select>
+              ))}
+            </select>
 
-          <select
-            value={filters.direction}
-            onChange={(e) => setFilters({ ...filters, direction: e.target.value })}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
-          >
-            <option value="">Incoming & Outgoing</option>
-            <option value="DEBIT">Outgoing (DEBIT)</option>
-            <option value="CREDIT">Incoming (CREDIT)</option>
-          </select>
+            <select
+              aria-label="Filter by category"
+              value={filters.category}
+              onChange={(e) => setFilters({ ...filters, category: e.target.value })}
+              className="min-w-0 w-full cursor-pointer truncate bg-transparent px-2 py-2 text-[11px] font-semibold text-[var(--sp-text)] outline-none sm:px-3 sm:text-xs"
+            >
+              <option value="">All Types</option>
+              {['TRANSFER', 'RECHARGE', 'UTILITIES', 'FOOD', 'SHOPPING', 'SUBSCRIPTION', 'EDUCATION', 'FASTAG', 'WALLET_TOPUP', 'REFUND'].map(
+                (c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                )
+              )}
+            </select>
 
-          <MotionButton
-            onClick={() => loadTransactions(1)}
-            className="rounded-xl px-4 py-2 text-xs font-bold"
-          >
-            Apply Search
-          </MotionButton>
+            <select
+              aria-label="Filter by flow direction"
+              value={filters.direction}
+              onChange={(e) => setFilters({ ...filters, direction: e.target.value })}
+              className="min-w-0 w-full cursor-pointer truncate bg-transparent px-2 py-2 text-[11px] font-semibold text-[var(--sp-text)] outline-none sm:px-3 sm:text-xs"
+            >
+              <option value="">All Flow</option>
+              <option value="DEBIT">Outgoing</option>
+              <option value="CREDIT">Incoming</option>
+            </select>
+          </div>
         </div>
-      </Card>
       </StaggerItem>
 
       <StaggerItem>
@@ -149,16 +165,16 @@ export default function TransactionsPage() {
             />
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[var(--sp-border)]">
             {transactions.map((t) => (
               <div
                 key={t._id}
                 onClick={() => setSelectedTxn(t)}
-                className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                className="flex cursor-pointer items-center justify-between gap-2.5 px-3.5 py-3 transition hover:bg-[var(--sp-surface-muted)] sm:px-5 sm:py-3.5"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10 ${
                       t.direction === 'CREDIT'
                         ? 'bg-emerald-50 text-[var(--sp-success-ink)] dark:bg-emerald-950/50'
                         : 'bg-[var(--sp-primary-soft)] text-[var(--sp-primary-ink)] dark:bg-[var(--sp-primary-soft)]'
@@ -170,19 +186,24 @@ export default function TransactionsPage() {
                       <ArrowUpRight className="h-4 w-4" />
                     )}
                   </div>
-                  <div>
-                    <p className="text-sm font-bold">{t.recipientName || t.description}</p>
-                    <p className="text-xs text-[var(--sp-muted)]">
-                      {t.referenceId} • {t.category} • {formatDateTime(t.createdAt)}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-[var(--sp-text)]">
+                      {t.recipientName || t.description}
+                    </p>
+                    <p className="truncate text-[11px] text-[var(--sp-muted)] sm:text-xs">
+                      {formatDateTime(t.createdAt)} • {t.category}
+                    </p>
+                    <p className="truncate font-mono text-[10px] text-[var(--sp-muted)]">
+                      {t.referenceId}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-2">
                   <div className="text-right">
                     <p
-                      className={`text-sm font-extrabold ${
-                        t.direction === 'CREDIT' ? 'text-[var(--sp-success-ink)]' : ''
+                      className={`text-sm font-extrabold tabular-nums ${
+                        t.direction === 'CREDIT' ? 'text-[var(--sp-success-ink)]' : 'text-[var(--sp-text)]'
                       }`}
                     >
                       {t.direction === 'CREDIT' ? '+' : '-'}
@@ -196,7 +217,7 @@ export default function TransactionsPage() {
                       e.stopPropagation();
                       handleDownloadReceipt(t._id, t.referenceId);
                     }}
-                    className="rounded-xl border border-slate-200 p-2 text-[var(--sp-primary-ink)] hover:bg-[var(--sp-primary-soft)] dark:border-slate-700"
+                    className="rounded-xl border border-[var(--sp-border)] p-1.5 text-[var(--sp-primary-ink)] hover:bg-[var(--sp-primary-soft)] sm:p-2"
                     title="Download PDF Receipt"
                   >
                     <Download className="h-4 w-4" />
@@ -236,14 +257,14 @@ export default function TransactionsPage() {
       </StaggerItem>
 
       <AnimatePresence>
-      {selectedTxn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs">
-          <Card className="w-full max-w-md space-y-3" animateIn>
-            <div className="flex items-center justify-between">
+        {selectedTxn && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 sm:p-4 backdrop-blur-xs">
+          <Card className="sp-popover max-h-[88dvh] w-full max-w-md space-y-3 overflow-y-auto" animateIn>
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold">Transaction Details</h3>
               <Badge status={selectedTxn.status}>{selectedTxn.status}</Badge>
             </div>
-            <div className="space-y-1.5 text-xs">
+            <div className="space-y-1.5 break-words text-xs">
               <p><strong>Reference ID:</strong> {selectedTxn.referenceId}</p>
               <p><strong>Amount:</strong> {formatINR(selectedTxn.amount)} ({selectedTxn.direction})</p>
               <p><strong>Type / Category:</strong> {selectedTxn.type} / {selectedTxn.category}</p>

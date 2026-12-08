@@ -99,24 +99,24 @@ export default function SecurityCentrePage() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Check Recipient Risk */}
         <Card className="space-y-4">
           <h2 className="flex items-center gap-2 text-base font-bold">
             <Search className="h-4 w-4 text-[var(--sp-primary-ink)]" /> Check Recipient Fraud Risk
           </h2>
-          <form onSubmit={handleCheck} className="flex gap-2">
+          <form onSubmit={handleCheck} className="flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
               required
               value={checkId}
               onChange={(e) => setCheckId(e.target.value)}
               placeholder="Enter SmartPay ID, mobile, or UPI-style ID"
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
             />
             <button
               type="submit"
-              className="rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2 text-xs font-bold text-white"
+              className="shrink-0 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2 text-xs font-bold text-white"
             >
               Analyze Risk
             </button>

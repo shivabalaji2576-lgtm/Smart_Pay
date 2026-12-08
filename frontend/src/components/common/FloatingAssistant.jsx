@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Bot, X, Send, Sparkles, Maximize2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../services/api';
 import { useSmartPayTheme } from '../../hooks/useSmartPayTheme';
 
@@ -25,8 +25,13 @@ export default function FloatingAssistant() {
     },
   ]);
   const navigate = useNavigate();
+  const location = useLocation();
   const reduced = useReducedMotion();
   const { isPhoneUI } = useSmartPayTheme();
+
+  if (location.pathname === '/assistant') {
+    return null;
+  }
 
   async function handleSend(text) {
     const query = (text ?? input).trim();
@@ -50,7 +55,7 @@ export default function FloatingAssistant() {
   }
 
   return (
-    <div className={`fixed z-50 ${isPhoneUI ? 'bottom-20 right-3' : 'bottom-5 right-5'}`}>
+    <div className={`fixed z-40 ${isPhoneUI ? 'bottom-20 right-3' : 'bottom-5 right-5'}`}>
       <AnimatePresence mode="wait">
         {open ? (
           <motion.div
@@ -59,7 +64,7 @@ export default function FloatingAssistant() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.94 }}
             transition={{ duration: reduced ? 0.08 : 0.2, ease: 'easeOut' }}
-            className="sp-surface sp-popover flex h-[460px] w-[350px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[var(--sp-border)] shadow-2xl"
+            className="sp-surface sp-popover flex h-[min(460px,calc(100dvh-7.5rem))] w-[min(350px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-[var(--sp-border)] shadow-2xl"
           >
             <div
               className="flex items-center justify-between px-4 py-3 text-white"

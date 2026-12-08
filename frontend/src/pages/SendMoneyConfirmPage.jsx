@@ -131,7 +131,7 @@ export default function SendMoneyConfirmPage() {
         trustSkipped={!intent.requiresTrustVerification}
       />
 
-      <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-7">
+      <Card variant="glass" className="mx-auto max-w-md space-y-5" padding="p-4 sm:p-7">
         <div className="sp-glass-teal-card relative overflow-hidden rounded-2xl p-4 text-white">
           <div className="flex items-center justify-between">
             <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-xs">
@@ -150,12 +150,12 @@ export default function SendMoneyConfirmPage() {
 
         <div className="sp-glass-summary space-y-3 rounded-2xl p-4 text-xs">
           <div className="flex justify-between gap-2">
-            <span className="text-[var(--sp-muted)]">Recipient Name</span>
-            <span className="font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
+            <span className="shrink-0 text-[var(--sp-muted)]">Recipient Name</span>
+            <span className="min-w-0 break-words text-right font-bold text-[var(--sp-text)] dark:text-white">{intent.recipientName}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-[var(--sp-muted)]">Recipient Identifier</span>
-            <span className="font-mono font-semibold">{intent.recipientIdentifier}</span>
+            <span className="shrink-0 text-[var(--sp-muted)]">Recipient Identifier</span>
+            <span className="min-w-0 break-all text-right font-mono font-semibold">{intent.recipientIdentifier}</span>
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[var(--sp-muted)]">Recipient Channel</span>

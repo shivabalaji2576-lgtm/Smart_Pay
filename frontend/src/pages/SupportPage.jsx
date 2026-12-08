@@ -65,7 +65,7 @@ export default function SupportPage() {
         <p className="text-xs text-[var(--sp-muted)]">FAQs, support ticket creation, and live replies</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="space-y-4">
           <h2 className="flex items-center gap-2 text-base font-bold">
             <LifeBuoy className="h-4 w-4 text-[var(--sp-primary-ink)]" /> Create Support Ticket
@@ -109,7 +109,7 @@ export default function SupportPage() {
           <h2 className="flex items-center gap-2 text-base font-bold">
             <MessageSquare className="h-4 w-4 text-[var(--sp-accent-ink)]" /> My Support Tickets
           </h2>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="space-y-2">
               {tickets.map((t) => (
                 <button
@@ -151,9 +151,9 @@ export default function SupportPage() {
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Write a reply..."
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
                   />
-                  <button type="submit" className="rounded-lg bg-[var(--sp-secondary)] px-3 py-1.5 text-white">
+                  <button type="submit" className="shrink-0 rounded-lg bg-[var(--sp-secondary)] px-3 py-1.5 text-white">
                     <Send className="h-3.5 w-3.5" />
                   </button>
                 </form>
@@ -171,7 +171,7 @@ export default function SupportPage() {
         <h2 className="mb-3 flex items-center gap-2 text-base font-bold">
           <HelpCircle className="h-4 w-4 text-[var(--sp-primary-ink)]" /> Frequently Asked Questions
         </h2>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {faqs.map((f) => (
             <div key={f.id} className="rounded-xl bg-slate-50 p-4 text-xs dark:bg-slate-800/60">
               <p className="font-bold">{f.question}</p>

@@ -642,43 +642,43 @@ export default function ScanPayPage() {
         </div>
       </StaggerItem>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <StaggerItem className="lg:col-span-2">
         <Card className="space-y-4">
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {!cameraActive ? (
               <MotionButton
                 onClick={() => startCamera()}
-                className="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold"
+                className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
               >
-                <Camera className="h-4 w-4" /> Scan with Camera
+                <Camera className="h-4 w-4 shrink-0" /> <span>Scan Camera</span>
               </MotionButton>
             ) : (
               <MotionButton
                 variant="ghost"
                 onClick={stopCamera}
-                className="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white"
+                className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold text-white sm:gap-2 sm:px-4 sm:text-xs"
                 style={{ backgroundColor: 'var(--sp-error)' }}
               >
                 Stop Camera
               </MotionButton>
             )}
-            <label className="sp-surface flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-4 py-2 text-xs font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)]">
-              <Upload className="h-4 w-4" style={{ color: 'var(--sp-accent-ink)' }} />
-              <span>Upload QR Image</span>
+            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
+              <Upload className="h-4 w-4 shrink-0" style={{ color: 'var(--sp-accent-ink)' }} />
+              <span>Upload QR</span>
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </label>
-            <label className="sp-surface flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-4 py-2 text-xs font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)]">
-              <Camera className="h-4 w-4" style={{ color: 'var(--sp-primary-ink)' }} />
+            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
+              <Camera className="h-4 w-4 shrink-0" style={{ color: 'var(--sp-primary-ink)' }} />
               <span>Camera Photo</span>
               <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="hidden" />
             </label>
             <MotionButton
               variant="secondary"
               onClick={handleGenerateMyQr}
-              className="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold"
+              className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
             >
-              <QrCode className="h-4 w-4" /> Generate My QR
+              <QrCode className="h-4 w-4 shrink-0" /> <span>My QR</span>
             </MotionButton>
           </div>
 
@@ -698,8 +698,8 @@ export default function ScanPayPage() {
                   </span>
                 )}
               </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold">Personal SmartPay QR Generated</p>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -711,7 +711,7 @@ export default function ScanPayPage() {
                     {personalQr.status === 'INVALIDATED' ? 'INVALIDATED (PAID)' : 'ACTIVE (SINGLE-USE)'}
                   </span>
                 </div>
-                <p className="text-[var(--sp-muted)]">Destination: {personalQr.payload?.destination}</p>
+                <p className="break-all text-[var(--sp-muted)]">Destination: {personalQr.payload?.destination}</p>
                 {personalQr.status === 'INVALIDATED' && (
                   <p className="font-semibold text-[var(--sp-error-ink)]">
                     Payment completed — this QR is now invalid. Click Generate My QR for a fresh code.
@@ -872,8 +872,8 @@ export default function ScanPayPage() {
               </div>
 
               {result.decoded && (
-                <div className="mt-3 space-y-1 text-xs">
-                  <p>
+                <div className="mt-3 space-y-1 break-words text-xs">
+                  <p className="break-all">
                     <strong>Destination:</strong> {result.decoded.destination}
                   </p>
                   {result.decoded.claimedMerchantName && (

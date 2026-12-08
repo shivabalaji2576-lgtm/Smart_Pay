@@ -14,13 +14,15 @@ export function SmartPayLogo({ compact = false, animateLogo = false }) {
         initial={animateLogo && !reduced ? { scale: 0.75, opacity: 0 } : false}
         animate={animateLogo ? { scale: 1, opacity: 1 } : undefined}
         transition={{ type: 'spring', stiffness: 420, damping: 22 }}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-md"
+        className={`flex items-center justify-center rounded-xl text-white shadow-md ${
+          compact ? 'h-8 w-8 sm:h-9 sm:w-9' : 'h-9 w-9'
+        } shrink-0`}
         style={{
           background: 'var(--sp-hero-gradient)',
           boxShadow: '0 8px 18px -4px var(--sp-glow)',
         }}
       >
-        <ShieldCheck className="h-5 w-5" />
+        <ShieldCheck className={compact ? 'h-4 w-4 sm:h-5 sm:w-5' : 'h-5 w-5'} />
       </motion.div>
       {!compact && (
         <div>
@@ -39,7 +41,7 @@ export function SmartPayLogo({ compact = false, animateLogo = false }) {
 export function Card({
   children,
   className = '',
-  padding = 'p-5',
+  padding = 'p-4 sm:p-5',
   animateIn = false,
   variant = 'default',
 }) {
@@ -48,7 +50,7 @@ export function Card({
     variant === 'glass'
       ? 'sp-glass-card rounded-3xl text-[var(--sp-text)]'
       : 'sp-card rounded-2xl border border-[var(--sp-border)] bg-[var(--sp-surface)] text-[var(--sp-text)] shadow-sm';
-  const baseClass = `${surfaceClass} ${padding} ${className}`;
+  const baseClass = `${surfaceClass} min-w-0 ${padding} ${className}`;
 
   if (animateIn) {
     return (
@@ -69,9 +71,9 @@ export function Card({
 /**
  * Ambient glow stage behind Glassmorphism checkout cards so frosted surfaces refract color cleanly.
  */
-export function CheckoutStage({ children, className = 'mx-auto max-w-4xl space-y-5' }) {
+export function CheckoutStage({ children, className = 'mx-auto max-w-4xl space-y-4 sm:space-y-5' }) {
   return (
-    <div className={`sp-checkout-backdrop relative overflow-hidden rounded-[2rem] p-4 sm:p-6 ${className}`}>
+    <div className={`sp-checkout-backdrop relative overflow-hidden rounded-2xl sm:rounded-[2rem] p-2.5 sm:p-6 ${className}`}>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-12 left-10 -z-0 h-56 w-56 rounded-full opacity-35 blur-3xl"
@@ -82,7 +84,7 @@ export function CheckoutStage({ children, className = 'mx-auto max-w-4xl space-y
         className="pointer-events-none absolute -bottom-12 right-8 -z-0 h-52 w-52 rounded-full opacity-30 blur-3xl"
         style={{ background: 'var(--sp-secondary)' }}
       />
-      <div className="relative z-10 space-y-5">{children}</div>
+      <div className="relative z-10 space-y-4 sm:space-y-5">{children}</div>
     </div>
   );
 }

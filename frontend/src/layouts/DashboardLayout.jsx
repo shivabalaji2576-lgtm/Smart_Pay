@@ -226,7 +226,7 @@ export default function DashboardLayout() {
   );
 
   return (
-    <div className="relative min-h-screen text-[var(--sp-text)]">
+    <div className="relative min-h-screen w-full max-w-full overflow-x-clip text-[var(--sp-text)]">
 
       {/* Desktop Sidebar (hidden on mobile screens) */}
       <aside
@@ -307,22 +307,22 @@ export default function DashboardLayout() {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <div className="flex min-h-screen flex-col lg:pl-64">
+      <div className="flex min-h-screen min-w-0 flex-col lg:pl-64">
         <header className="sp-header-gradient sticky top-0 z-20 border-b backdrop-blur-md">
           <div className="sp-header-accent-bar h-0.5 w-full" />
-          <div className={`flex items-center justify-between ${isPhoneUI ? 'h-14 px-3' : 'h-16 px-4 sm:px-6'}`}>
-            <div className="flex items-center gap-2.5">
+          <div className={`flex items-center justify-between gap-1.5 ${isPhoneUI ? 'h-14 px-2.5 sm:px-4' : 'h-16 px-4 sm:px-6'}`}>
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="rounded-xl p-1.5 text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)] lg:hidden"
+                className="shrink-0 rounded-xl p-1 text-[var(--sp-text)] hover:bg-[var(--sp-surface-muted)] lg:hidden"
                 aria-label="Open menu"
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="flex items-center gap-2 lg:hidden">
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 lg:hidden">
                 <SmartPayLogo compact />
-                <span className="text-sm font-extrabold tracking-tight text-[var(--sp-text)]">
+                <span className="hidden whitespace-nowrap text-[14px] font-extrabold tracking-tight text-[var(--sp-text)] min-[340px]:inline sm:text-base">
                   Smart<span style={{ color: 'var(--sp-primary-ink)' }}>Pay</span>
                 </span>
               </div>
@@ -334,22 +334,22 @@ export default function DashboardLayout() {
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <MotionButton
                 variant="ghost"
                 onClick={() => navigate('/bank-balance')}
                 title="Click to check balance after PIN verification"
-                className="sp-surface flex items-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sp-text)] hover:border-[var(--sp-primary)]"
+                className="sp-surface flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-1.5 py-1 text-[11px] font-semibold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs"
               >
-                <Wallet className="h-3.5 w-3.5" style={{ color: 'var(--sp-accent-ink)' }} />
+                <Wallet className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--sp-accent-ink)' }} />
                 <span className="hidden sm:inline">Balance: ₹ •••••</span>
-                <span className="sm:hidden text-[11px]">₹ •••</span>
+                <span className="sm:hidden">₹•••</span>
               </MotionButton>
 
               <MotionButton
                 variant="ghost"
                 onClick={() => navigate('/notifications')}
-                className="sp-surface relative rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-2 text-[var(--sp-text)] hover:border-[var(--sp-primary)]"
+                className="sp-surface relative shrink-0 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-1.5 text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:p-2"
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
@@ -368,7 +368,7 @@ export default function DashboardLayout() {
               <MotionButton
                 variant="ghost"
                 onClick={() => navigate('/profile')}
-                className="sp-surface flex items-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-2 py-1.5 text-xs font-semibold text-[var(--sp-text)] hover:border-[var(--sp-primary)]"
+                className="sp-surface flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-1 text-xs font-semibold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:px-2 sm:py-1.5"
                 aria-label="Profile and settings"
               >
                 <span
@@ -384,11 +384,10 @@ export default function DashboardLayout() {
         </header>
 
         <main
-          className={`mx-auto w-full max-w-7xl flex-1 space-y-4 ${
-            isPhoneUI ? 'px-3.5 py-4 pb-24' : 'p-4 pb-20 sm:p-6 lg:pb-8'
+          className={`mx-auto w-full max-w-7xl min-w-0 flex-1 overflow-x-clip space-y-4 ${
+            isPhoneUI ? 'px-3 py-3.5 pb-24' : 'p-4 pb-20 sm:p-6 lg:pb-8'
           }`}
         >
-          {isPhoneUI && <InlineMobileThemeBar />}
           <PageTransition routeKey={location.pathname}>
             <Outlet />
           </PageTransition>

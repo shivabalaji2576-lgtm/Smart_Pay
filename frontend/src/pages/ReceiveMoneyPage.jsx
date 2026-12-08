@@ -87,9 +87,9 @@ export default function ReceiveMoneyPage() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card className="flex flex-col items-center text-center">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <h2 className="text-base font-bold">Your Personal SmartPay QR</h2>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -104,10 +104,10 @@ export default function ReceiveMoneyPage() {
           <p className="mt-1 text-xs text-[var(--sp-muted)]">
             Share this QR to receive payment — it automatically becomes invalid once paid
           </p>
-          <div className="relative mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="relative mt-5 max-w-full rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-4">
             {receiveData?.personalQrPayload && (
               <div className={qrInvalidated ? 'opacity-25 grayscale' : ''}>
-                <QRCodeSVG value={receiveData.personalQrPayload} size={190} />
+                <QRCodeSVG value={receiveData.personalQrPayload} size={172} />
               </div>
             )}
             {qrInvalidated && (
@@ -118,8 +118,8 @@ export default function ReceiveMoneyPage() {
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            <div className="flex items-center gap-2 rounded-xl bg-slate-100 px-4 py-2 text-xs font-bold dark:bg-slate-800">
-              <span>{receiveData?.smartPayId}</span>
+            <div className="flex max-w-full items-center gap-2 rounded-xl bg-slate-100 px-3.5 py-2 text-xs font-bold dark:bg-slate-800 sm:px-4">
+              <span className="break-all">{receiveData?.smartPayId}</span>
               <button
                 type="button"
                 onClick={() => {
