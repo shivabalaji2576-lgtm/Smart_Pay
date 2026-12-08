@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const app = require('../src/app');
 const env = require('../src/config/env');
 const User = require('../src/models/User');
+const Session = require('../src/models/Session');
 const { Merchant } = require('../src/models/Merchant');
 const { setupTestDb, teardownTestDb } = require('./testSetup');
 
@@ -360,15 +361,38 @@ describe('Authentication, Refresh Token Rotation & RBAC', () => {
     expect(dupSignup.body.message).toMatch(/already created/i);
     expect(dupSignup.body.details.alreadyCreated).toBe(true);
 
-    // 7. Now registered: login-otp/start + verify logs directly in
+    // 7. Now registered: login-otp/start + verify logs directly in and retains a 30-day sliding session
     const regLoginStart = await request(app).post('/api/auth/login-otp/start').send({ mobile });
     expect(regLoginStart.status).toBe(200);
     expect(regLoginStart.body.data.alreadyCreated).toBe(true);
     const regLoginVerify = await request(app).post('/api/auth/login-otp/verify').send({
       mobile,
       otp: regLoginStart.body.data.devSimulatedOtp,
+      deviceName: 'Android Phone Browser',
+      deviceFingerprint: 'sp-web-test-phone-fp',
     });
     expect(regLoginVerify.status).toBe(200);
     expect(regLoginVerify.body.data.user.mobile).toBe(mobile);
+
+    const decodedRefresh = jwt.decode(regLoginVerify.body.data.refreshToken);
+    const storedSession = await Session.findById(decodedRefresh.sid);
+    expect(storedSession).toBeTruthy();
+    const minExpectedExpiry = Date.now() + env.sessionTtlMs - 60 * 1000;
+    expect(storedSession.expiresAt.getTime()).toBeGreaterThanOrEqual(minExpectedExpiry);
+
+    // Refreshing extends sliding session expiry and continues to authorize /api/auth/me without re-login
+    await new Promise((r) => setTimeout(r, 15));
+    const refreshed = await request(app).post('/api/auth/refresh').send({
+      refreshToken: regLoginVerify.body.data.refreshToken,
+    });
+    expect(refreshed.status).toBe(200);
+    const updatedSession = await Session.findById(decodedRefresh.sid);
+    expect(updatedSession.expiresAt.getTime()).toBeGreaterThan(storedSession.expiresAt.getTime());
+
+    const meRes = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${refreshed.body.data.accessToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.user.mobile).toBe(mobile);
   });
 });

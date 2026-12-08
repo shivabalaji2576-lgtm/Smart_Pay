@@ -7,6 +7,24 @@ const nodeEnv = process.env.NODE_ENV || 'development';
 const smsProvider = process.env.SMS_PROVIDER || 'mock';
 const useMemoryDb = process.env.USE_MEMORY_DB === 'true';
 
+function parseDurationMs(value, fallbackMs) {
+  const match = /^(\d+)\s*(ms|s|m|h|d)$/i.exec(String(value || '').trim());
+  if (!match) return fallbackMs;
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multipliers = {
+    ms: 1,
+    s: 1000,
+    m: 60 * 1000,
+    h: 60 * 60 * 1000,
+    d: 24 * 60 * 60 * 1000,
+  };
+  return amount * (multipliers[unit] || fallbackMs);
+}
+
+const DEFAULT_REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const jwtRefreshExpiresIn = process.env.JWT_REFRESH_EXPIRES_IN || '30d';
+
 const env = {
   nodeEnv,
   port: parseInt(process.env.PORT || '5000', 10),
@@ -20,7 +38,8 @@ const env = {
     process.env.JWT_REFRESH_SECRET ||
     'smartpay_dev_only_refresh_secret_change_in_production_64chars_minimum',
   jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
-  jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+  jwtRefreshExpiresIn,
+  sessionTtlMs: parseDurationMs(jwtRefreshExpiresIn, DEFAULT_REFRESH_TTL_MS),
   corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
     .map((o) => o.trim().replace(/\/+$/, ''))

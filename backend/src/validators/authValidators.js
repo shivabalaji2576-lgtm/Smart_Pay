@@ -24,6 +24,8 @@ const registerSchema = z.object({
   accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
   businessName: z.string().trim().max(120).optional(),
   businessCategory: z.string().trim().max(60).optional(),
+  deviceName: z.string().trim().max(100).optional(),
+  deviceFingerprint: z.string().trim().max(120).optional(),
 });
 
 const loginSchema = z.object({
@@ -69,6 +71,8 @@ const mobileSignupVerifySchema = z.object({
     .trim()
     .regex(/^[6-9]\d{9}$|^\d{10,15}$/, 'Valid mobile number is required'),
   otp: z.string().trim().length(6, 'OTP must be 6 digits'),
+  deviceName: z.string().trim().max(100).optional(),
+  deviceFingerprint: z.string().trim().max(120).optional(),
 });
 
 const mobileSignupCompleteBankSchema = z.object({
@@ -131,6 +135,8 @@ const signupCompletePinSchema = z.object({
     .string()
     .trim()
     .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay PIN must be 4 or 6 digits'),
+  deviceName: z.string().trim().max(100).optional(),
+  deviceFingerprint: z.string().trim().max(120).optional(),
 });
 
 module.exports = {

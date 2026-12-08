@@ -1,8 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Toaster } from 'react-hot-toast';
-import { fetchCurrentUser } from './store/slices/authSlice';
+import {
+  clearSessionLocally,
+  fetchCurrentUser,
+  syncRefreshedTokens,
+} from './store/slices/authSlice';
+import {
+  clearTabTokens,
+  decodeJwtPayload,
+  getTabAccessToken,
+  getTabRefreshToken,
+  registerAuthTokensListener,
+} from './services/api';
 import { useSystemThemeSync } from './hooks/useSmartPayTheme';
 import {
   AmbientBackground,
@@ -51,6 +62,15 @@ function ProtectedRoute({ children, roles }) {
   return children;
 }
 
+function PublicOnlyRoute({ children }) {
+  const { user, initializing } = useSelector((s) => s.auth);
+  if (initializing) {
+    return <SplashScreen visible subtitle="Restoring SmartPay Session..." />;
+  }
+  if (user) return <Navigate to="/" replace />;
+  return children;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
   const { user } = useSelector((s) => s.auth);
@@ -58,9 +78,30 @@ function AnimatedRoutes() {
 
   const routesNode = (
     <Routes location={location}>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route
+        path="/login"
+        element={
+          <PublicOnlyRoute>
+            <LoginPage />
+          </PublicOnlyRoute>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <PublicOnlyRoute>
+            <RegisterPage />
+          </PublicOnlyRoute>
+        }
+      />
+      <Route
+        path="/forgot-password"
+        element={
+          <PublicOnlyRoute>
+            <ForgotPasswordPage />
+          </PublicOnlyRoute>
+        }
+      />
 
       <Route
         path="/"
@@ -132,6 +173,7 @@ function AnimatedRoutes() {
 export default function App() {
   const dispatch = useDispatch();
   const { accessToken, user } = useSelector((s) => s.auth);
+  const hasVerifiedSessionRef = useRef(false);
   useSystemThemeSync();
 
   const [showSplash, setShowSplash] = useState(() => {
@@ -156,10 +198,37 @@ export default function App() {
   }, [showSplash]);
 
   useEffect(() => {
-    if (accessToken && !user) {
+    return registerAuthTokensListener(({ accessToken: nextToken, user: nextUser }) => {
+      dispatch(syncRefreshedTokens({ accessToken: nextToken, user: nextUser }));
+    });
+  }, [dispatch]);
+
+  useEffect(() => {
+    const hasTokens = Boolean(getTabRefreshToken() || accessToken);
+    if (!hasTokens) {
+      hasVerifiedSessionRef.current = false;
+      return;
+    }
+    if (!hasVerifiedSessionRef.current) {
+      hasVerifiedSessionRef.current = true;
       dispatch(fetchCurrentUser());
     }
-  }, [accessToken, user, dispatch]);
+  }, [accessToken, dispatch]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleStorageChange = (event) => {
+      if (event.key !== 'smartpay_access_token' || event.newValue) return;
+      const oldSid = decodeJwtPayload(event.oldValue)?.sid;
+      const activeSid = decodeJwtPayload(getTabAccessToken() || getTabRefreshToken())?.sid;
+      if (!activeSid || !oldSid || activeSid === oldSid) {
+        clearTabTokens();
+        dispatch(clearSessionLocally());
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, [dispatch]);
 
   return (
     <MotionRoot>

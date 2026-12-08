@@ -32,7 +32,7 @@ import {
 } from '../components/common/ThemeSwitcher';
 import { useSmartPayTheme } from '../hooks/useSmartPayTheme';
 import { BANK_DIRECTORY } from '../utils/banks';
-import api from '../services/api';
+import api, { getOrCreateDeviceMetadata } from '../services/api';
 
 const HERO_HIGHLIGHTS = [
   {
@@ -161,9 +161,11 @@ export function LoginPage() {
     e.preventDefault();
     setOtpLoading(true);
     try {
+      const deviceMeta = getOrCreateDeviceMetadata();
       const res = await api.post('/auth/login-otp/verify', {
         mobile: mobile.trim(),
         otp: otp.trim(),
+        ...deviceMeta,
       });
       dispatch(setAuthSession(res.data.data));
       toast.success('Signed in via mobile OTP!');
@@ -653,9 +655,11 @@ export function RegisterPage() {
 
     setSubmitting(true);
     try {
+      const deviceMeta = getOrCreateDeviceMetadata();
       const res = await api.post('/auth/signup/complete', {
         onboardingToken,
         transactionPin: pin,
+        ...deviceMeta,
       });
       dispatch(setAuthSession(res.data.data));
       toast.success('Account, bank & PIN ready! Welcome to SmartPay.');

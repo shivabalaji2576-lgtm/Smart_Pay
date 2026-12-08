@@ -15,7 +15,7 @@ function setRefreshCookie(res, refreshToken) {
     httpOnly: true,
     secure: env.cookieSecure,
     sameSite: env.cookieSameSite,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: env.sessionTtlMs || 30 * 24 * 60 * 60 * 1000,
     path: '/api/auth',
   });
 }

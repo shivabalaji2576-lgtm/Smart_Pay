@@ -69,7 +69,7 @@ function sanitizeUser(user) {
 
 async function createSessionAndTokens(user, meta = {}) {
   const familyId = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + (env.sessionTtlMs || 30 * 24 * 60 * 60 * 1000));
 
   const session = await Session.create({
     userId: user._id,
@@ -415,6 +415,7 @@ async function rotateRefreshToken(rawRefreshToken, meta = {}) {
 
   session.refreshTokenHash = hashToken(newRefreshToken);
   session.lastUsedAt = new Date();
+  session.expiresAt = new Date(Date.now() + (env.sessionTtlMs || 30 * 24 * 60 * 60 * 1000));
   if (meta.ipAddress) session.ipAddress = meta.ipAddress;
   await session.save();
 
