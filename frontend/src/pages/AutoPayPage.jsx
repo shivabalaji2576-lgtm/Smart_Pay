@@ -17,6 +17,9 @@ import {
   Landmark,
   Check,
   X,
+  Trash2,
+  Clock,
+  RotateCcw,
 } from 'lucide-react';
 import api from '../services/api';
 import { fetchWallet } from '../store/slices/walletSlice';
@@ -54,6 +57,27 @@ const INSTRUCTION_MODE_META = {
   },
 };
 
+const POST_VALIDITY_CHOICES = [
+  {
+    code: 'CONTINUE_AUTOPAY',
+    title: 'Continue this AutoPay',
+    description: 'Keep AutoPay active to automatically renew when current validity completes.',
+    shortLabel: 'Continue AutoPay',
+  },
+  {
+    code: 'PAUSE_AUTOPAY',
+    title: 'Pause this AutoPay',
+    description: 'Automatically pause AutoPay once current validity completes (can continue, extend pause, or cancel later).',
+    shortLabel: 'Pause After Validity',
+  },
+  {
+    code: 'STOP_AFTER_VALIDITY',
+    title: 'Stop immediately after my validity completes',
+    description: 'Cancel and revoke AutoPay automatically as soon as current validity finishes.',
+    shortLabel: 'Stop After Validity',
+  },
+];
+
 function defaultValidUntilInput() {
   const d = new Date(Date.now() + 365 * 86400000);
   return d.toISOString().slice(0, 10);
@@ -78,12 +102,15 @@ export default function AutoPayPage() {
   });
   const [bankAccounts, setBankAccounts] = useState([]);
   const [postRenewalSub, setPostRenewalSub] = useState(null);
+  const [payChoicePrompt, setPayChoicePrompt] = useState(null);
+  const [payChoiceSelection, setPayChoiceSelection] = useState('CONTINUE_AUTOPAY');
   const [processingDue, setProcessingDue] = useState(false);
   const [pinPrompt, setPinPrompt] = useState(null);
 
   // Modal state: null | { mode: 'plan' | 'custom' | 'edit', plan?: obj, subscription?: obj }
   const [modalState, setModalState] = useState(null);
   const [submittingModal, setSubmittingModal] = useState(false);
+  const [showAdvancedRules, setShowAdvancedRules] = useState(false);
   const [modalForm, setModalForm] = useState({
     name: '',
     serviceProvider: '',
@@ -92,6 +119,7 @@ export default function AutoPayPage() {
     billingFrequency: 'MONTHLY',
     linkedBankAccountId: '',
     instructionMode: 'AUTO_EXECUTE',
+    postValidityAction: 'CONTINUE_AUTOPAY',
     maxDebitAmount: '',
     notifyBeforeDays: 2,
     retryOnFailure: true,
@@ -145,6 +173,7 @@ export default function AutoPayPage() {
     const primaryBank = bankAccounts.find((b) => b.isPrimary) || bankAccounts[0];
     const defaultMode = plan.defaultInstructionMode || 'AUTO_EXECUTE';
     const canPayFirstCycleNow = defaultMode !== 'MANUAL_APPROVAL' && cycleInfo.amount <= walletBalance;
+    setShowAdvancedRules(false);
     setModalForm({
       name: plan.name,
       serviceProvider: plan.serviceProvider,
@@ -153,6 +182,7 @@ export default function AutoPayPage() {
       billingFrequency: cycleKey,
       linkedBankAccountId: primaryBank?.id || '',
       instructionMode: defaultMode,
+      postValidityAction: 'CONTINUE_AUTOPAY',
       maxDebitAmount: String(cycleInfo.suggestedCap || cycleInfo.amount),
       notifyBeforeDays: 2,
       retryOnFailure: true,
@@ -165,6 +195,7 @@ export default function AutoPayPage() {
 
   function openCustomModal() {
     const primaryBank = bankAccounts.find((b) => b.isPrimary) || bankAccounts[0];
+    setShowAdvancedRules(false);
     setModalForm({
       name: '',
       serviceProvider: '',
@@ -173,6 +204,7 @@ export default function AutoPayPage() {
       billingFrequency: 'MONTHLY',
       linkedBankAccountId: primaryBank?.id || '',
       instructionMode: 'AUTO_EXECUTE',
+      postValidityAction: 'CONTINUE_AUTOPAY',
       maxDebitAmount: '',
       notifyBeforeDays: 2,
       retryOnFailure: true,
@@ -184,6 +216,7 @@ export default function AutoPayPage() {
   }
 
   function openEditInstructionsModal(sub) {
+    setShowAdvancedRules(true);
     setModalForm({
       name: sub.name,
       serviceProvider: sub.serviceProvider,
@@ -192,6 +225,7 @@ export default function AutoPayPage() {
       billingFrequency: sub.billingFrequency || 'MONTHLY',
       linkedBankAccountId: sub.linkedBankAccountId || bankAccounts.find((b) => b.isPrimary)?.id || '',
       instructionMode: sub.instructionMode || 'AUTO_EXECUTE',
+      postValidityAction: sub.postValidityAction || 'CONTINUE_AUTOPAY',
       maxDebitAmount: String(sub.maxDebitAmount || sub.amount),
       notifyBeforeDays: sub.notifyBeforeDays ?? 2,
       retryOnFailure: sub.retryOnFailure !== false,
@@ -252,6 +286,7 @@ export default function AutoPayPage() {
       try {
         await api.patch(`/subscriptions/${modalState.subscription._id}/instructions`, {
           instructionMode: modalForm.instructionMode,
+          postValidityAction: modalForm.postValidityAction,
           maxDebitAmount: numericCap,
           notifyBeforeDays: Number(modalForm.notifyBeforeDays),
           retryOnFailure: Boolean(modalForm.retryOnFailure),
@@ -283,6 +318,7 @@ export default function AutoPayPage() {
       billingFrequency: modalForm.billingFrequency,
       linkedBankAccountId: modalForm.linkedBankAccountId || undefined,
       instructionMode: modalForm.instructionMode,
+      postValidityAction: modalForm.postValidityAction,
       maxDebitAmount: numericCap,
       notifyBeforeDays: Number(modalForm.notifyBeforeDays),
       retryOnFailure: Boolean(modalForm.retryOnFailure),
@@ -302,11 +338,16 @@ export default function AutoPayPage() {
       confirmLabel: payNow ? `Verify PIN & Pay ${formatINR(numericAmount)}` : 'Verify PIN & Authorize Mandate',
       onConfirmPin: async (pin) => {
         const res = await api.post('/subscriptions', { ...basePayload, transactionPin: pin });
+        const createdSub = res.data?.data?.subscription;
         toast.success(res.data?.message || `AutoPay mandate authorized for ${modalForm.name}!`);
         setPinPrompt(null);
         setModalState(null);
         dispatch(fetchWallet());
         await loadAll();
+        // After paying money, ask Pause/Cancel ONLY for users who selected Continue AutoPay
+        if (payNow && createdSub?.postValidityAction === 'CONTINUE_AUTOPAY') {
+          setPostRenewalSub(createdSub);
+        }
       },
     });
   }
@@ -318,7 +359,12 @@ export default function AutoPayPage() {
       dispatch(fetchWallet());
       await loadAll();
       if ((actionPath === 'simulate-renewal' || actionPath === 'approve-renewal') && res.data?.data?.subscription) {
-        setPostRenewalSub(res.data.data.subscription);
+        const updated = res.data.data.subscription;
+        if (updated.postValidityAction === 'CONTINUE_AUTOPAY') {
+          setPostRenewalSub(updated);
+        } else {
+          setPostRenewalSub(null);
+        }
       } else {
         setPostRenewalSub(null);
       }
@@ -327,21 +373,54 @@ export default function AutoPayPage() {
     }
   }
 
-  function promptPinForRenewal(sub, actionPath, successText) {
+  async function runDeleteSubscription(sub) {
+    try {
+      await api.delete(`/subscriptions/${sub._id}`);
+      toast.success(`${sub.name} AutoPay mandate deleted.`);
+      setPostRenewalSub(null);
+      await loadAll();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to delete subscription');
+    }
+  }
+
+  function startPaymentWithChoice(sub, actionPath, successText) {
+    setPayChoiceSelection(sub.postValidityAction || 'CONTINUE_AUTOPAY');
+    setPayChoicePrompt({ sub, actionPath, successText });
+  }
+
+  function confirmChoiceThenPin() {
+    if (!payChoicePrompt) return;
+    const { sub, actionPath, successText } = payChoicePrompt;
+    const chosenAction = payChoiceSelection;
+    setPayChoicePrompt(null);
+
     setPinPrompt({
       title: 'Confirm AutoPay Payment',
       subtitle: `${sub.name} • ${sub.serviceProvider}`,
       amount: sub.amount,
-      amountNote: 'Debits from your SmartPay account after PIN check',
+      amountNote:
+        chosenAction === 'CONTINUE_AUTOPAY'
+          ? 'AutoPay continues after this validity'
+          : chosenAction === 'PAUSE_AUTOPAY'
+          ? 'AutoPay will pause after this validity'
+          : 'AutoPay will stop immediately after validity completes',
       confirmLabel: `Verify PIN & Pay ${formatINR(sub.amount)}`,
       onConfirmPin: async (pin) => {
-        const res = await api.post(`/subscriptions/${sub._id}/${actionPath}`, { transactionPin: pin });
+        const body =
+          actionPath === 'renew'
+            ? { chargeNow: true, transactionPin: pin, postValidityAction: chosenAction }
+            : { transactionPin: pin, postValidityAction: chosenAction };
+        const res = await api.post(`/subscriptions/${sub._id}/${actionPath}`, body);
         toast.success(successText);
         setPinPrompt(null);
         dispatch(fetchWallet());
         await loadAll();
-        if (res.data?.data?.subscription) {
-          setPostRenewalSub(res.data.data.subscription);
+        const updatedSub = res.data?.data?.subscription;
+        if (updatedSub && chosenAction === 'CONTINUE_AUTOPAY') {
+          setPostRenewalSub(updatedSub);
+        } else {
+          setPostRenewalSub(null);
         }
       },
     });
@@ -503,6 +582,15 @@ export default function AutoPayPage() {
             {subscriptions.map((sub) => {
               const modeInfo = INSTRUCTION_MODE_META[sub.instructionMode] || INSTRUCTION_MODE_META.AUTO_EXECUTE;
               const ModeIcon = modeInfo.icon;
+              const validityChoice = sub.postValidityAction || 'CONTINUE_AUTOPAY';
+              const isPausedState =
+                ['PAUSED', 'PAUSE_PENDING'].includes(sub.status) ||
+                (sub.status === 'ACTIVE' && validityChoice === 'PAUSE_AUTOPAY');
+              const isCancelOrStopState =
+                ['CANCELLED', 'CANCEL_PENDING'].includes(sub.status) ||
+                (sub.status === 'ACTIVE' && validityChoice === 'STOP_AFTER_VALIDITY');
+              const isActiveContinuingAutoPay =
+                sub.status === 'ACTIVE' && validityChoice === 'CONTINUE_AUTOPAY';
               return (
                 <Card key={sub._id} className="space-y-3.5">
                   <div className="flex items-start justify-between gap-2">
@@ -535,8 +623,12 @@ export default function AutoPayPage() {
                       <p className="font-bold text-[var(--sp-text)]">{sub.billingFrequency}</p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[var(--sp-muted)]">Next Due</p>
-                      <p className="font-bold text-[var(--sp-text)]">{formatDate(sub.nextRenewalDate)}</p>
+                      <p className="text-[11px] text-[var(--sp-muted)]">
+                        {isPausedState && sub.pausedUntil ? 'Paused Until' : 'Validity Ends'}
+                      </p>
+                      <p className="font-bold text-[var(--sp-text)]">
+                        {formatDate(isPausedState && sub.pausedUntil ? sub.pausedUntil : sub.nextRenewalDate)}
+                      </p>
                     </div>
                     <div>
                       <p className="text-[11px] text-[var(--sp-muted)]">Cycles Paid</p>
@@ -569,9 +661,10 @@ export default function AutoPayPage() {
                         </strong>
                       </p>
                       <p className="text-[var(--sp-muted)]">
-                        Pre-Debit Alert:{' '}
+                        After Validity:{' '}
                         <strong className="text-[var(--sp-text)]">
-                          {sub.notifyBeforeDays ?? 2} day(s) before
+                          {POST_VALIDITY_CHOICES.find((c) => c.code === validityChoice)?.shortLabel ||
+                            'Continue AutoPay'}
                         </strong>
                       </p>
                       <p className="flex items-center gap-1 truncate text-[var(--sp-muted)]">
@@ -603,17 +696,207 @@ export default function AutoPayPage() {
                     <p className="text-xs italic text-[var(--sp-muted)]">{sub.providerNotes}</p>
                   )}
 
-                  {/* Actions */}
-                  <div className="flex flex-wrap gap-2 pt-1">
+                  {/* Context-Specific Question Banner Based on Current Choice/State */}
+                  <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3 text-xs space-y-2.5">
+                    {isCancelOrStopState && (
+                      <>
+                        <p className="font-bold text-[var(--sp-error-ink)]">
+                          {sub.status === 'CANCELLED'
+                            ? 'Cancelled — Do you want to renew this subscription?'
+                            : `Stopping after validity (${formatDate(sub.nextRenewalDate)}) — Do you want to renew?`}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                sub._id,
+                                'renew',
+                                `${sub.name} renewed and AutoPay reactivated!`,
+                                { postValidityAction: 'CONTINUE_AUTOPAY' }
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Want to Renew? (Reactivate AutoPay)
+                          </button>
+                          {sub.status === 'CANCEL_PENDING' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAction(sub._id, 'confirm-cancel', 'Provider confirmed CANCELLED state!')
+                              }
+                              className="rounded-xl bg-[var(--sp-error)] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Confirm Cancel Now
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => runDeleteSubscription(sub)}
+                            className="flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:border-red-900 dark:bg-red-950/40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {isPausedState && (
+                      <>
+                        <p className="font-bold text-[var(--sp-warning-ink)]">
+                          {sub.status === 'ACTIVE'
+                            ? `AutoPay set to Pause after validity (${formatDate(sub.nextRenewalDate)}) — Cancel, Continue, or Extend Pause?`
+                            : 'AutoPay is Paused — Do you want to Continue, Extend Pause, or Cancel?'}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              sub.status === 'ACTIVE'
+                                ? runAction(sub._id, 'post-validity', 'AutoPay set to Continue!', {
+                                    postValidityAction: 'CONTINUE_AUTOPAY',
+                                  })
+                                : runAction(sub._id, 'resume', 'AutoPay continued & reactivated!')
+                            }
+                            className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" /> Continue AutoPay
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(sub._id, 'extend-pause', 'Pause extended by 30 days!', {
+                                extendDays: 30,
+                              })
+                            }
+                            className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-warning-ink)] border border-amber-300 dark:bg-amber-950/50 dark:border-amber-800"
+                          >
+                            <Clock className="h-3.5 w-3.5" /> Extend Pause (+30d)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                sub._id,
+                                'cancel',
+                                'Cancellation requested and payment mandate revoked'
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Cancel AutoPay
+                          </button>
+                          {sub.status === 'PAUSE_PENDING' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAction(sub._id, 'confirm-pause', 'Provider confirmed PAUSED state!')
+                              }
+                              className="rounded-xl bg-[var(--sp-secondary)] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Confirm Provider Pause →
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {isActiveContinuingAutoPay && (
+                      <>
+                        <p className="font-bold text-[var(--sp-primary-ink)]">
+                          AutoPay Active • After validity ({formatDate(sub.nextRenewalDate)}): Continue, Pause, or Delete / Stop?
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => runAction(sub._id, 'keep-active', 'Confirmed Continue AutoPay')}
+                            className="flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-success-ink)] dark:bg-emerald-950/50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Continue
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(sub._id, 'pause', 'AutoPay paused — awaiting provider confirmation')
+                            }
+                            className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-warning-ink)] dark:bg-amber-950/50"
+                          >
+                            <PauseCircle className="h-3.5 w-3.5" /> Pause
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                sub._id,
+                                'post-validity',
+                                'AutoPay will stop immediately after current validity completes',
+                                { postValidityAction: 'STOP_AFTER_VALIDITY' }
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Stop After Validity
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => runDeleteSubscription(sub)}
+                            className="flex items-center gap-1 rounded-xl border border-red-200 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:border-red-900"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {sub.status === 'PAYMENT_FAILED' && (
+                      <>
+                        <p className="font-bold text-[var(--sp-error-ink)]">
+                          Last renewal payment failed — Resume or Delete?
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => runAction(sub._id, 'resume', 'Subscription resumed!')}
+                            className="flex items-center gap-1 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" /> Continue / Retry
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => runDeleteSubscription(sub)}
+                            className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Secondary Payment & Instruction Utilities */}
+                  <div className="flex flex-wrap gap-2 pt-0.5">
                     {sub.awaitingManualApproval && sub.status === 'ACTIVE' && (
                       <button
                         type="button"
                         onClick={() =>
-                          promptPinForRenewal(sub, 'approve-renewal', 'Cycle approved & paid!')
+                          startPaymentWithChoice(sub, 'approve-renewal', 'Cycle approved & paid!')
                         }
                         className="flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" /> Approve & Pay {formatINR(sub.amount)}
+                      </button>
+                    )}
+
+                    {sub.status === 'ACTIVE' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startPaymentWithChoice(sub, 'simulate-renewal', 'Renewal payment completed!')
+                        }
+                        className="flex items-center gap-1 rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-bold text-[var(--sp-primary-ink)] dark:border-indigo-800"
+                      >
+                        <Repeat className="h-3.5 w-3.5" /> Pay Cycle Now
                       </button>
                     )}
 
@@ -624,79 +907,6 @@ export default function AutoPayPage() {
                         className="flex items-center gap-1 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-1.5 text-xs font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)]"
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5" /> Edit Instructions
-                      </button>
-                    )}
-
-                    {sub.status === 'ACTIVE' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => runAction(sub._id, 'keep-active', 'Confirmed Keep Active')}
-                          className="flex items-center gap-1 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-success-ink)] dark:bg-emerald-950/50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Keep Active
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(sub._id, 'pause', 'Mandate paused — awaiting provider confirmation')
-                          }
-                          className="flex items-center gap-1 rounded-xl bg-amber-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-warning-ink)] dark:bg-amber-950/50"
-                        >
-                          <PauseCircle className="h-3.5 w-3.5" /> Pause
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(sub._id, 'cancel', 'Mandate revoked — awaiting cancellation confirmation')
-                          }
-                          className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            promptPinForRenewal(sub, 'simulate-renewal', 'Renewal payment completed!')
-                          }
-                          className="flex items-center gap-1 rounded-xl border border-indigo-200 px-3 py-1.5 text-xs font-bold text-[var(--sp-primary-ink)] dark:border-indigo-800"
-                        >
-                          <Repeat className="h-3.5 w-3.5" /> Pay Cycle Now
-                        </button>
-                      </>
-                    )}
-
-                    {sub.status === 'PAUSE_PENDING' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(sub._id, 'confirm-pause', 'Provider confirmed PAUSED state!')
-                        }
-                        className="rounded-xl bg-[var(--sp-secondary)] px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        Confirm Provider Pause →
-                      </button>
-                    )}
-
-                    {sub.status === 'CANCEL_PENDING' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction(sub._id, 'confirm-cancel', 'Provider confirmed CANCELLED state!')
-                        }
-                        className="rounded-xl bg-[var(--sp-error)] px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        Confirm Provider Cancel →
-                      </button>
-                    )}
-
-                    {['PAUSED', 'PAUSE_PENDING', 'PAYMENT_FAILED'].includes(sub.status) && (
-                      <button
-                        type="button"
-                        onClick={() => runAction(sub._id, 'resume', 'Subscription resumed!')}
-                        className="flex items-center gap-1 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        <PlayCircle className="h-3.5 w-3.5" /> Resume
                       </button>
                     )}
                   </div>
@@ -1011,24 +1221,17 @@ export default function AutoPayPage() {
                 </div>
               )}
 
-              {/* Standing Execution Mode */}
+              {/* Required Post-Validity Choice (Asked When Subscribing) */}
               <div>
                 <label className="mb-1.5 block font-bold text-[var(--sp-text)]">
-                  AutoPay Execution Instruction
+                  After Current Validity Completes, What Should SmartPay Do?
                 </label>
                 <div className="space-y-2">
-                  {(instructionModes.length > 0
-                    ? instructionModes
-                    : Object.entries(INSTRUCTION_MODE_META).map(([code, m]) => ({
-                        code,
-                        label: m.label,
-                        description: '',
-                      }))
-                  ).map((mode) => {
-                    const selected = modalForm.instructionMode === mode.code;
+                  {POST_VALIDITY_CHOICES.map((choice) => {
+                    const selected = modalForm.postValidityAction === choice.code;
                     return (
                       <label
-                        key={mode.code}
+                        key={choice.code}
                         className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 transition ${
                           selected
                             ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)]'
@@ -1037,108 +1240,22 @@ export default function AutoPayPage() {
                       >
                         <input
                           type="radio"
-                          name="instructionMode"
+                          name="postValidityAction"
                           checked={selected}
                           onChange={() =>
-                            setModalForm((p) => ({ ...p, instructionMode: mode.code }))
+                            setModalForm((p) => ({ ...p, postValidityAction: choice.code }))
                           }
                           className="mt-0.5"
                         />
                         <div>
-                          <p className="font-bold text-[var(--sp-text)]">{mode.label}</p>
-                          {mode.description && (
-                            <p className="text-[11px] text-[var(--sp-muted)]">{mode.description}</p>
-                          )}
+                          <p className="font-bold text-[var(--sp-text)]">{choice.title}</p>
+                          <p className="text-[11px] text-[var(--sp-muted)]">{choice.description}</p>
                         </div>
                       </label>
                     );
                   })}
                 </div>
               </div>
-
-              {/* Mandate Safeguards */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold">Max Debit Limit (₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    placeholder={modalForm.amount || '1000'}
-                    value={modalForm.maxDebitAmount}
-                    onChange={(e) =>
-                      setModalForm((p) => ({ ...p, maxDebitAmount: e.target.value }))
-                    }
-                    className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
-                  />
-                  <p className="mt-0.5 text-[10px] text-[var(--sp-muted)]">
-                    Blocks renewals exceeding this cap automatically.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-semibold">Pre-Debit Alert</label>
-                  <select
-                    value={modalForm.notifyBeforeDays}
-                    onChange={(e) =>
-                      setModalForm((p) => ({ ...p, notifyBeforeDays: Number(e.target.value) }))
-                    }
-                    className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
-                  >
-                    <option value={1}>1 day before renewal</option>
-                    <option value={2}>2 days before renewal</option>
-                    <option value={3}>3 days before renewal</option>
-                    <option value={5}>5 days before renewal</option>
-                    <option value={0}>Same-day notification only</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-semibold">Funding Account</label>
-                  <select
-                    value={modalForm.linkedBankAccountId}
-                    onChange={(e) =>
-                      setModalForm((p) => ({ ...p, linkedBankAccountId: e.target.value }))
-                    }
-                    className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
-                  >
-                    {bankAccounts.length === 0 ? (
-                      <option value="">SmartPay Balance</option>
-                    ) : (
-                      bankAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.bankName} ({acc.maskedAccountNumber}){acc.isPrimary ? ' • Primary' : ''}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-semibold">Mandate Valid Until</label>
-                  <input
-                    type="date"
-                    required
-                    value={modalForm.validUntil}
-                    min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
-                    onChange={(e) => setModalForm((p) => ({ ...p, validUntil: e.target.value }))}
-                    className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-2.5">
-                <input
-                  type="checkbox"
-                  checked={modalForm.retryOnFailure}
-                  onChange={(e) =>
-                    setModalForm((p) => ({ ...p, retryOnFailure: e.target.checked }))
-                  }
-                />
-                <span className="font-medium text-[var(--sp-text)]">
-                  Auto-retry renewal once if balance is temporarily insufficient
-                </span>
-              </label>
 
               {modalState.mode !== 'edit' && (
                 <label className="flex items-start gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-primary-soft)] p-2.5">
@@ -1161,18 +1278,167 @@ export default function AutoPayPage() {
                 </label>
               )}
 
-              <div>
-                <label className="mb-1 block font-semibold">Standing Instruction Note (Optional)</label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  placeholder="e.g. Auto-debit only below cap; remind before annual switch"
-                  value={modalForm.instructionNote}
-                  onChange={(e) =>
-                    setModalForm((p) => ({ ...p, instructionNote: e.target.value }))
-                  }
-                  className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-xs text-[var(--sp-text)]"
-                />
+              {/* Advanced Execution Mode & Mandate Safeguards */}
+              <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedRules((v) => !v)}
+                  className="flex w-full items-center justify-between text-left font-bold text-[var(--sp-text)]"
+                >
+                  <span>
+                    AutoPay Execution Rule &amp; Debit Safeguards (
+                    {(INSTRUCTION_MODE_META[modalForm.instructionMode] || INSTRUCTION_MODE_META.AUTO_EXECUTE).shortLabel}
+                    , Cap {formatINR(Number(modalForm.maxDebitAmount || modalForm.amount || 0))})
+                  </span>
+                  <span className="text-[11px] text-[var(--sp-primary-ink)]">
+                    {showAdvancedRules ? 'Hide' : 'Customize'}
+                  </span>
+                </button>
+
+                {showAdvancedRules && (
+                  <div className="mt-3 space-y-3 border-t border-[var(--sp-border)] pt-3">
+                    <div>
+                      <label className="mb-1.5 block font-bold text-[var(--sp-text)]">
+                        AutoPay Execution Instruction
+                      </label>
+                      <div className="space-y-2">
+                        {(instructionModes.length > 0
+                          ? instructionModes
+                          : Object.entries(INSTRUCTION_MODE_META).map(([code, m]) => ({
+                              code,
+                              label: m.label,
+                              description: '',
+                            }))
+                        ).map((mode) => {
+                          const selected = modalForm.instructionMode === mode.code;
+                          return (
+                            <label
+                              key={mode.code}
+                              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 transition ${
+                                selected
+                                  ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)]'
+                                  : 'border-[var(--sp-border)] bg-[var(--sp-surface)]'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="instructionMode"
+                                checked={selected}
+                                onChange={() =>
+                                  setModalForm((p) => ({ ...p, instructionMode: mode.code }))
+                                }
+                                className="mt-0.5"
+                              />
+                              <div>
+                                <p className="font-bold text-[var(--sp-text)]">{mode.label}</p>
+                                {mode.description && (
+                                  <p className="text-[11px] text-[var(--sp-muted)]">{mode.description}</p>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block font-semibold">Max Debit Limit (₹)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          required
+                          placeholder={modalForm.amount || '1000'}
+                          value={modalForm.maxDebitAmount}
+                          onChange={(e) =>
+                            setModalForm((p) => ({ ...p, maxDebitAmount: e.target.value }))
+                          }
+                          className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                        />
+                        <p className="mt-0.5 text-[10px] text-[var(--sp-muted)]">
+                          Blocks renewals exceeding this cap automatically.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block font-semibold">Pre-Debit Alert</label>
+                        <select
+                          value={modalForm.notifyBeforeDays}
+                          onChange={(e) =>
+                            setModalForm((p) => ({ ...p, notifyBeforeDays: Number(e.target.value) }))
+                          }
+                          className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                        >
+                          <option value={1}>1 day before renewal</option>
+                          <option value={2}>2 days before renewal</option>
+                          <option value={3}>3 days before renewal</option>
+                          <option value={5}>5 days before renewal</option>
+                          <option value={0}>Same-day notification only</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block font-semibold">Funding Account</label>
+                        <select
+                          value={modalForm.linkedBankAccountId}
+                          onChange={(e) =>
+                            setModalForm((p) => ({ ...p, linkedBankAccountId: e.target.value }))
+                          }
+                          className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                        >
+                          {bankAccounts.length === 0 ? (
+                            <option value="">SmartPay Balance</option>
+                          ) : (
+                            bankAccounts.map((acc) => (
+                              <option key={acc.id} value={acc.id}>
+                                {acc.bankName} ({acc.maskedAccountNumber}){acc.isPrimary ? ' • Primary' : ''}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block font-semibold">Mandate Valid Until</label>
+                        <input
+                          type="date"
+                          required
+                          value={modalForm.validUntil}
+                          min={new Date(Date.now() + 86400000).toISOString().slice(0, 10)}
+                          onChange={(e) => setModalForm((p) => ({ ...p, validUntil: e.target.value }))}
+                          className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-2.5">
+                      <input
+                        type="checkbox"
+                        checked={modalForm.retryOnFailure}
+                        onChange={(e) =>
+                          setModalForm((p) => ({ ...p, retryOnFailure: e.target.checked }))
+                        }
+                      />
+                      <span className="font-medium text-[var(--sp-text)]">
+                        Auto-retry renewal once if balance is temporarily insufficient
+                      </span>
+                    </label>
+
+                    <div>
+                      <label className="mb-1 block font-semibold">Standing Instruction Note (Optional)</label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        placeholder="e.g. Auto-debit only below cap; remind before annual switch"
+                        value={modalForm.instructionNote}
+                        onChange={(e) =>
+                          setModalForm((p) => ({ ...p, instructionNote: e.target.value }))
+                        }
+                        className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-xs text-[var(--sp-text)]"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
@@ -1200,59 +1466,119 @@ export default function AutoPayPage() {
         </div>
       )}
 
-      {/* Post-Renewal Control Prompt */}
-      {postRenewalSub && (
+      {/* Pre-Payment AutoPay Choice Modal (Asked Whenever Paying a Cycle) */}
+      {payChoicePrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md">
-          <Card variant="glass" className="w-full max-w-md space-y-4" padding="p-6">
-            <h3 className="text-base font-bold">Renewal Paid: {postRenewalSub.name}</h3>
-            <p className="text-xs text-[var(--sp-muted)]">
-              ₹{postRenewalSub.amount} was processed for {postRenewalSub.serviceProvider}. Choose how you want to manage future renewals:
-            </p>
-            <div className="space-y-2">
+          <Card variant="glass" className="w-full max-w-md space-y-4" padding="p-5 sm:p-6">
+            <div>
+              <h3 className="text-base font-bold text-[var(--sp-text)]">
+                Before Paying {formatINR(payChoicePrompt.sub.amount)}: {payChoicePrompt.sub.name}
+              </h3>
+              <p className="mt-1 text-xs text-[var(--sp-muted)]">
+                After this validity period completes, what do you want SmartPay to do?
+              </p>
+            </div>
+            <div className="space-y-2 text-xs">
+              {POST_VALIDITY_CHOICES.map((choice) => {
+                const selected = payChoiceSelection === choice.code;
+                return (
+                  <label
+                    key={choice.code}
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
+                      selected
+                        ? 'border-[var(--sp-primary)] bg-[var(--sp-primary-soft)]'
+                        : 'border-[var(--sp-border)] bg-[var(--sp-surface-muted)]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payChoiceSelection"
+                      checked={selected}
+                      onChange={() => setPayChoiceSelection(choice.code)}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <p className="font-bold text-[var(--sp-text)]">{choice.title}</p>
+                      <p className="text-[11px] text-[var(--sp-muted)]">{choice.description}</p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => runAction(postRenewalSub._id, 'keep-active', 'Kept subscription active')}
-                className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left text-xs font-bold text-[var(--sp-success-ink)]"
+                onClick={() => setPayChoicePrompt(null)}
+                className="rounded-xl border border-[var(--sp-border)] px-3.5 py-2 text-xs font-semibold text-[var(--sp-text)]"
               >
-                <span>Keep Active</span>
-                <span>Continue standing instruction</span>
+                Cancel
               </button>
+              <button
+                type="button"
+                onClick={confirmChoiceThenPin}
+                className="rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-2 text-xs font-bold text-white"
+              >
+                Proceed to PIN &amp; Pay {formatINR(payChoicePrompt.sub.amount)}
+              </button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Post-Payment Prompt (Shown ONLY for Users Continuing AutoPay) */}
+      {postRenewalSub && postRenewalSub.postValidityAction === 'CONTINUE_AUTOPAY' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md">
+          <Card variant="glass" className="w-full max-w-md space-y-4" padding="p-6">
+            <h3 className="text-base font-bold">Payment Complete: {postRenewalSub.name}</h3>
+            <p className="text-xs text-[var(--sp-muted)]">
+              ₹{postRenewalSub.amount} was paid for {postRenewalSub.serviceProvider}. Since AutoPay is continuing, do you want to Pause or Cancel it instead?
+            </p>
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={() =>
                   runAction(
                     postRenewalSub._id,
                     'pause',
-                    'Mandate paused — awaiting provider confirmation (PAUSE_PENDING)'
+                    'AutoPay paused — awaiting provider confirmation (PAUSE_PENDING)'
                   )
                 }
-                className="flex w-full items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-3 text-left text-xs font-bold text-[var(--sp-warning-ink)]"
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-left text-xs font-bold text-[var(--sp-warning-ink)]"
               >
-                <span>Pause Immediately</span>
-                <span>Pauses mandate & awaits confirmation</span>
+                <span>Pause AutoPay</span>
+                <span className="text-right font-semibold">Pause standing AutoPay mandate</span>
               </button>
               <button
                 type="button"
                 onClick={() =>
                   runAction(
                     postRenewalSub._id,
-                    'cancel',
-                    'Mandate revoked — awaiting cancellation (CANCEL_PENDING)'
+                    'post-validity',
+                    'AutoPay scheduled to stop immediately after current validity completes',
+                    { postValidityAction: 'STOP_AFTER_VALIDITY' }
                   )
                 }
-                className="flex w-full items-center justify-between rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs font-bold text-[var(--sp-error-ink)]"
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs font-bold text-[var(--sp-error-ink)]"
               >
-                <span>Stop / Cancel</span>
-                <span>Revokes mandate & cancels plan</span>
+                <span>Cancel / Stop After Validity</span>
+                <span className="text-right font-semibold">Stop when current validity ends</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => runDeleteSubscription(postRenewalSub)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-red-200 bg-[var(--sp-surface)] p-3 text-left text-xs font-bold text-[var(--sp-error-ink)]"
+              >
+                <span>Delete AutoPay Immediately</span>
+                <span className="text-right font-semibold">Remove mandate now</span>
               </button>
             </div>
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={() => setPostRenewalSub(null)}
-                className="rounded-xl border border-[var(--sp-border)] px-3 py-1.5 text-xs font-semibold"
+                className="rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-4 py-1.5 text-xs font-bold text-white"
               >
-                Dismiss
+                Keep Continuing AutoPay
               </button>
             </div>
           </Card>

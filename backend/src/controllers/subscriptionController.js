@@ -13,6 +13,7 @@ const createSubSchema = z
     nextRenewalDate: z.string().optional(),
     linkedBankAccountId: z.string().trim().optional(),
     instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
+    postValidityAction: z.enum(['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY']).optional(),
     maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
     notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
     retryOnFailure: z.boolean().optional(),
@@ -28,6 +29,7 @@ const createSubSchema = z
 
 const updateInstructionsSchema = z.object({
   instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
+  postValidityAction: z.enum(['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY']).optional(),
   maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
   notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
   retryOnFailure: z.boolean().optional(),
@@ -130,9 +132,57 @@ async function resumeSubscription(req, res) {
   res.json({ success: true, message: 'Subscription resumed.', data: { subscription } });
 }
 
+async function setPostValidityChoice(req, res) {
+  const subscription = await subscriptionService.updatePostValidityChoice(
+    req.user._id,
+    req.params.id,
+    req.body?.postValidityAction
+  );
+  res.json({
+    success: true,
+    message: 'Post-validity AutoPay preference saved.',
+    data: { subscription },
+  });
+}
+
+async function extendPauseSubscription(req, res) {
+  const subscription = await subscriptionService.extendPauseSubscription(req.user._id, req.params.id, {
+    extendDays: req.body?.extendDays,
+    pausedUntil: req.body?.pausedUntil,
+  });
+  res.json({
+    success: true,
+    message: 'Subscription pause duration extended.',
+    data: { subscription },
+  });
+}
+
+async function renewSubscription(req, res) {
+  const data = await subscriptionService.renewSubscription(req.user._id, req.params.id, {
+    chargeNow: Boolean(req.body?.chargeNow),
+    transactionPin: req.body?.transactionPin,
+    postValidityAction: req.body?.postValidityAction,
+  });
+  res.json({
+    success: true,
+    message: data?.payment ? 'Subscription renewed and payment processed.' : 'Subscription renewed.',
+    data,
+  });
+}
+
+async function deleteSubscription(req, res) {
+  const data = await subscriptionService.deleteSubscription(req.user._id, req.params.id);
+  res.json({
+    success: true,
+    message: `${data.name} AutoPay mandate deleted.`,
+    data,
+  });
+}
+
 async function renewNow(req, res) {
   const data = await subscriptionService.triggerSimulatedRenewal(req.user._id, req.params.id, {
     transactionPin: req.body?.transactionPin,
+    postValidityAction: req.body?.postValidityAction,
   });
   res.json({ success: true, message: 'Simulated renewal processed.', data });
 }
@@ -140,6 +190,7 @@ async function renewNow(req, res) {
 async function approveRenewal(req, res) {
   const data = await subscriptionService.approveManualRenewal(req.user._id, req.params.id, {
     transactionPin: req.body?.transactionPin,
+    postValidityAction: req.body?.postValidityAction,
   });
   res.json({ success: true, message: 'AutoPay renewal approved and debited.', data });
 }
@@ -164,12 +215,16 @@ module.exports = {
   listSubscriptions,
   createSubscription,
   updateInstructions,
+  setPostValidityChoice,
   keepActive,
   pauseSubscription,
   confirmProviderPause,
+  extendPauseSubscription,
   cancelSubscription,
   confirmProviderCancel,
   resumeSubscription,
+  renewSubscription,
+  deleteSubscription,
   renewNow,
   approveRenewal,
   processDue,

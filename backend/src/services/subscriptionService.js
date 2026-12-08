@@ -21,6 +21,17 @@ const { verifyUserTransactionPin } = require('./pinService');
 const { createAndDispatchNotification } = require('./notificationService');
 const { logAudit } = require('./auditService');
 
+const POST_VALIDITY_ACTIONS = ['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY'];
+
+function normalizePostValidityAction(action, fallback = 'CONTINUE_AUTOPAY') {
+  if (!action) return fallback;
+  const clean = String(action).trim().toUpperCase();
+  if (!POST_VALIDITY_ACTIONS.includes(clean)) {
+    throw new ApiError(400, 'Invalid post-validity AutoPay choice.', 'VALIDATION_ERROR');
+  }
+  return clean;
+}
+
 function computeNextRenewal(fromDate, frequency) {
   const d = new Date(fromDate);
   if (frequency === 'WEEKLY') d.setDate(d.getDate() + 7);
@@ -74,8 +85,11 @@ async function listUserSubscriptions(userId) {
   const payments = await SubscriptionPayment.find({ userId }).sort({ createdAt: -1 }).limit(30);
 
   const activeSubs = subscriptions.filter((s) => s.status === SUBSCRIPTION_STATUSES.ACTIVE);
+  const autoRenewSubs = activeSubs.filter(
+    (s) => !s.postValidityAction || s.postValidityAction === 'CONTINUE_AUTOPAY'
+  );
   const monthlyCommitment = Math.round(
-    activeSubs.reduce((sum, s) => sum + toMonthlyEquivalent(s.amount, s.billingFrequency), 0) * 100
+    autoRenewSubs.reduce((sum, s) => sum + toMonthlyEquivalent(s.amount, s.billingFrequency), 0) * 100
   ) / 100;
 
   return {
@@ -99,6 +113,7 @@ async function createSubscription(userId, payload) {
   let planCode = '';
   let planTierLabel = '';
   let instructionMode = payload.instructionMode || 'AUTO_EXECUTE';
+  const postValidityAction = normalizePostValidityAction(payload.postValidityAction, 'CONTINUE_AUTOPAY');
   let defaultSuggestedCap = null;
 
   if (payload.planCode) {
@@ -174,6 +189,7 @@ async function createSubscription(userId, payload) {
     linkedBankAccountId: funding.linkedBankAccountId,
     fundingAccountLabel: funding.fundingAccountLabel,
     instructionMode,
+    postValidityAction,
     maxDebitAmount,
     notifyBeforeDays: payload.notifyBeforeDays !== undefined ? Number(payload.notifyBeforeDays) : 2,
     retryOnFailure: payload.retryOnFailure !== undefined ? Boolean(payload.retryOnFailure) : true,
@@ -295,6 +311,9 @@ async function updateAutoPayInstructions(userId, subscriptionId, payload) {
       sub.awaitingManualApproval = false;
     }
   }
+  if (payload.postValidityAction) {
+    sub.postValidityAction = normalizePostValidityAction(payload.postValidityAction, sub.postValidityAction);
+  }
   sub.maxDebitAmount = nextMaxCap;
   if (payload.notifyBeforeDays !== undefined) {
     sub.notifyBeforeDays = Number(payload.notifyBeforeDays);
@@ -339,18 +358,61 @@ async function keepSubscriptionActive(userId, subscriptionId) {
   const sub = await Subscription.findOne({ _id: subscriptionId, userId });
   if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
   if (sub.status === SUBSCRIPTION_STATUSES.CANCELLED) {
-    throw new ApiError(400, 'Cancelled subscription cannot be kept active.', 'SUBSCRIPTION_CANCELLED');
+    throw new ApiError(400, 'Cancelled subscription cannot be kept active. Use Renew instead.', 'SUBSCRIPTION_CANCELLED');
   }
   sub.status = SUBSCRIPTION_STATUSES.ACTIVE;
   sub.mandateStatus = MANDATE_STATUSES.AUTHORIZED;
-  sub.providerNotes = 'User confirmed Keep Active.';
+  sub.postValidityAction = 'CONTINUE_AUTOPAY';
+  sub.pausedUntil = null;
+  sub.cancelRequestedAt = null;
+  sub.providerNotes = 'AutoPay set to continue after validity.';
   await sub.save();
 
   await SubscriptionPayment.findOneAndUpdate(
     { subscriptionId: sub._id, userId },
-    { userDecision: 'KEEP_ACTIVE' },
+    { userDecision: 'CONTINUE_AUTOPAY' },
     { sort: { createdAt: -1 } }
   );
+  return sub;
+}
+
+async function updatePostValidityChoice(userId, subscriptionId, postValidityActionRaw) {
+  const sub = await Subscription.findOne({ _id: subscriptionId, userId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
+  if (sub.status === SUBSCRIPTION_STATUSES.CANCELLED) {
+    throw new ApiError(400, 'Cancelled subscription can only be renewed or deleted.', 'SUBSCRIPTION_CANCELLED');
+  }
+
+  const nextAction = normalizePostValidityAction(postValidityActionRaw);
+  sub.postValidityAction = nextAction;
+  if (nextAction === 'CONTINUE_AUTOPAY') {
+    sub.status = SUBSCRIPTION_STATUSES.ACTIVE;
+    sub.mandateStatus = MANDATE_STATUSES.AUTHORIZED;
+    sub.pausedUntil = null;
+    sub.cancelRequestedAt = null;
+    sub.providerNotes = 'AutoPay set to continue automatically after current validity.';
+  } else if (nextAction === 'PAUSE_AUTOPAY') {
+    sub.providerNotes = 'Scheduled to pause AutoPay once current validity completes.';
+  } else {
+    sub.awaitingManualApproval = false;
+    sub.providerNotes = 'Scheduled to stop/cancel AutoPay immediately after current validity completes.';
+  }
+  await sub.save();
+
+  await SubscriptionPayment.findOneAndUpdate(
+    { subscriptionId: sub._id, userId },
+    { userDecision: nextAction },
+    { sort: { createdAt: -1 } }
+  );
+
+  await logAudit({
+    actorId: userId,
+    action: 'SUBSCRIPTION_POST_VALIDITY_UPDATED',
+    targetType: 'Subscription',
+    targetId: sub._id,
+    metadata: { postValidityAction: nextAction },
+  });
+
   return sub;
 }
 
@@ -522,6 +584,8 @@ async function resumeSubscription(userId, subscriptionId) {
 
   sub.status = SUBSCRIPTION_STATUSES.ACTIVE;
   sub.mandateStatus = MANDATE_STATUSES.AUTHORIZED;
+  sub.postValidityAction = 'CONTINUE_AUTOPAY';
+  sub.pausedUntil = null;
   sub.retryCount = 0;
   sub.awaitingManualApproval = false;
   sub.providerNotes = 'Subscription resumed and AutoPay mandate re-authorized.';
@@ -541,14 +605,171 @@ async function resumeSubscription(userId, subscriptionId) {
   return sub;
 }
 
+async function extendPauseSubscription(userId, subscriptionId, { extendDays = 30, pausedUntil } = {}) {
+  const sub = await Subscription.findOne({ _id: subscriptionId, userId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
+
+  const isPausedLike =
+    [SUBSCRIPTION_STATUSES.PAUSED, SUBSCRIPTION_STATUSES.PAUSE_PENDING].includes(sub.status) ||
+    (sub.status === SUBSCRIPTION_STATUSES.ACTIVE && sub.postValidityAction === 'PAUSE_AUTOPAY');
+
+  if (!isPausedLike) {
+    throw new ApiError(400, 'Only paused subscriptions can extend pause duration.', 'INVALID_STATE');
+  }
+
+  let targetDate;
+  if (pausedUntil) {
+    targetDate = new Date(pausedUntil);
+    if (Number.isNaN(targetDate.getTime()) || targetDate <= new Date()) {
+      throw new ApiError(400, 'Pause extension date must be in the future.', 'VALIDATION_ERROR');
+    }
+  } else {
+    const days = Math.max(1, Math.min(365, Number(extendDays) || 30));
+    const baseMs = Math.max(
+      Date.now(),
+      sub.pausedUntil ? new Date(sub.pausedUntil).getTime() : 0,
+      sub.nextRenewalDate ? new Date(sub.nextRenewalDate).getTime() : 0
+    );
+    targetDate = new Date(baseMs + days * 86400000);
+  }
+
+  sub.pausedUntil = targetDate;
+  sub.nextRenewalDate = targetDate;
+  sub.postValidityAction = 'PAUSE_AUTOPAY';
+  sub.pauseExtensionCount = (sub.pauseExtensionCount || 0) + 1;
+  if (sub.status === SUBSCRIPTION_STATUSES.ACTIVE) {
+    sub.status = SUBSCRIPTION_STATUSES.PAUSED;
+    sub.mandateStatus = MANDATE_STATUSES.PAUSED;
+    sub.pauseConfirmedAt = sub.pauseConfirmedAt || new Date();
+  }
+  sub.providerNotes = `Pause extended until ${targetDate.toISOString().slice(0, 10)} (extension #${sub.pauseExtensionCount}).`;
+  await sub.save();
+
+  await createAndDispatchNotification({
+    userId,
+    type: 'SUBSCRIPTION_PAUSE_EXTENDED',
+    category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
+    title: `Pause Extended: ${sub.name}`,
+    message: `AutoPay pause for ${sub.name} was extended until ${targetDate.toISOString().slice(0, 10)}.`,
+    relatedEntityId: sub._id,
+    relatedEntityType: 'SUBSCRIPTION',
+    actionUrl: '/autopay',
+  });
+
+  await logAudit({
+    actorId: userId,
+    action: 'SUBSCRIPTION_PAUSE_EXTENDED',
+    targetType: 'Subscription',
+    targetId: sub._id,
+    metadata: { pausedUntil: targetDate, pauseExtensionCount: sub.pauseExtensionCount },
+  });
+
+  return sub;
+}
+
+async function renewSubscription(userId, subscriptionId, { chargeNow = false, transactionPin, postValidityAction } = {}) {
+  const sub = await Subscription.findOne({ _id: subscriptionId, userId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
+
+  const isRenewable =
+    [SUBSCRIPTION_STATUSES.CANCELLED, SUBSCRIPTION_STATUSES.CANCEL_PENDING, SUBSCRIPTION_STATUSES.PAUSED, SUBSCRIPTION_STATUSES.PAUSE_PENDING].includes(sub.status) ||
+    sub.postValidityAction === 'STOP_AFTER_VALIDITY';
+
+  if (!isRenewable) {
+    throw new ApiError(400, 'Subscription mandate is already active.', 'INVALID_STATE');
+  }
+
+  if (chargeNow) {
+    await verifyUserTransactionPin({
+      userId,
+      pin: transactionPin,
+      required: false,
+      actionType: 'AUTOPAY_RENEW_PIN_FAILED',
+      targetType: 'Subscription',
+      targetId: sub._id,
+    });
+  }
+
+  const nextAction = normalizePostValidityAction(postValidityAction, 'CONTINUE_AUTOPAY');
+  sub.status = SUBSCRIPTION_STATUSES.ACTIVE;
+  sub.mandateStatus = MANDATE_STATUSES.AUTHORIZED;
+  sub.postValidityAction = nextAction;
+  sub.pausedUntil = null;
+  sub.cancelRequestedAt = null;
+  sub.cancelConfirmedAt = null;
+  sub.pauseRequestedAt = null;
+  sub.pauseConfirmedAt = null;
+  sub.retryCount = 0;
+  sub.awaitingManualApproval = false;
+  if (!sub.nextRenewalDate || new Date(sub.nextRenewalDate) <= new Date()) {
+    sub.nextRenewalDate = computeNextRenewal(new Date(), sub.billingFrequency);
+  }
+  sub.providerNotes = `Subscription renewed (${nextAction.replace(/_/g, ' ').toLowerCase()}).`;
+  await sub.save();
+
+  if (chargeNow) {
+    return executeSubscriptionDebit(sub);
+  }
+
+  await createAndDispatchNotification({
+    userId,
+    type: 'SUBSCRIPTION_RENEWED',
+    category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
+    title: `Subscription Renewed: ${sub.name}`,
+    message: `${sub.name} was renewed and AutoPay mandate is active again.`,
+    relatedEntityId: sub._id,
+    relatedEntityType: 'SUBSCRIPTION',
+    actionUrl: '/autopay',
+  });
+
+  await logAudit({
+    actorId: userId,
+    action: 'SUBSCRIPTION_RENEWED',
+    targetType: 'Subscription',
+    targetId: sub._id,
+    metadata: { postValidityAction: nextAction },
+  });
+
+  return { subscription: sub };
+}
+
+async function deleteSubscription(userId, subscriptionId) {
+  const sub = await Subscription.findOne({ _id: subscriptionId, userId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
+
+  await logAudit({
+    actorId: userId,
+    action: 'SUBSCRIPTION_DELETED',
+    targetType: 'Subscription',
+    targetId: sub._id,
+    metadata: {
+      name: sub.name,
+      serviceProvider: sub.serviceProvider,
+      umn: sub.umn,
+      previousStatus: sub.status,
+    },
+  });
+
+  await Subscription.deleteOne({ _id: sub._id, userId });
+  return { deletedId: subscriptionId, name: sub.name };
+}
+
 async function executeSubscriptionDebit(sub) {
   const userId = sub.userId;
 
   if (sub.validUntil && new Date(sub.validUntil) < new Date()) {
-    sub.status = SUBSCRIPTION_STATUSES.PAUSED;
-    sub.mandateStatus = MANDATE_STATUSES.PAUSED;
+    const shouldStop = sub.postValidityAction === 'STOP_AFTER_VALIDITY';
+    sub.status = shouldStop ? SUBSCRIPTION_STATUSES.CANCELLED : SUBSCRIPTION_STATUSES.PAUSED;
+    sub.mandateStatus = shouldStop ? MANDATE_STATUSES.REVOKED : MANDATE_STATUSES.PAUSED;
     sub.awaitingManualApproval = false;
-    sub.providerNotes = 'AutoPay mandate validity period ended. Resume or extend validUntil to continue.';
+    if (shouldStop) {
+      sub.cancelConfirmedAt = new Date();
+    } else {
+      sub.pauseConfirmedAt = new Date();
+    }
+    sub.providerNotes = shouldStop
+      ? 'AutoPay stopped immediately because validity period ended.'
+      : 'AutoPay mandate validity period ended. Continue, extend pause, or cancel.';
     await sub.save();
 
     await createAndDispatchNotification({
@@ -625,6 +846,7 @@ async function executeSubscriptionDebit(sub) {
             amount: sub.amount,
             status: 'SUCCESS',
             billingCycleDate: new Date(),
+            userDecision: sub.postValidityAction || 'CONTINUE_AUTOPAY',
           },
         ],
         { session }
@@ -642,12 +864,19 @@ async function executeSubscriptionDebit(sub) {
       return { subscription: sub, payment, transaction: debit.transaction };
     });
 
+    const postActionMsg =
+      sub.postValidityAction === 'STOP_AFTER_VALIDITY'
+        ? `₹${sub.amount} was paid for ${sub.name}. AutoPay will stop immediately when current validity completes.`
+        : sub.postValidityAction === 'PAUSE_AUTOPAY'
+        ? `₹${sub.amount} was paid for ${sub.name}. AutoPay is set to pause when current validity completes.`
+        : `₹${sub.amount} was paid for ${sub.name}. AutoPay will continue — you can pause or cancel anytime.`;
+
     await createAndDispatchNotification({
       userId,
       type: 'SUBSCRIPTION_RENEWAL_SUCCESS',
       category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
-      title: `AutoPay Renewed: ${sub.name}`,
-      message: `₹${sub.amount} was paid for ${sub.name}. You can keep active, update instructions, pause immediately, or cancel anytime.`,
+      title: `Payment Paid: ${sub.name}`,
+      message: postActionMsg,
       relatedEntityId: sub._id,
       relatedEntityType: 'SUBSCRIPTION',
       actionUrl: '/autopay',
@@ -693,12 +922,17 @@ async function executeSubscriptionDebit(sub) {
 async function triggerSimulatedRenewal(
   userId,
   subscriptionId,
-  { fromScheduler = false, transactionPin } = {}
+  { fromScheduler = false, transactionPin, postValidityAction } = {}
 ) {
   const sub = await Subscription.findOne({ _id: subscriptionId, userId });
   if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
   if (sub.status !== SUBSCRIPTION_STATUSES.ACTIVE || sub.mandateStatus !== MANDATE_STATUSES.AUTHORIZED) {
     throw new ApiError(400, 'AutoPay renewal cannot run because subscription or mandate is not ACTIVE.', 'MANDATE_INACTIVE');
+  }
+
+  if (postValidityAction) {
+    sub.postValidityAction = normalizePostValidityAction(postValidityAction, sub.postValidityAction);
+    await sub.save();
   }
 
   if (!fromScheduler) {
@@ -710,6 +944,53 @@ async function triggerSimulatedRenewal(
       targetType: 'Subscription',
       targetId: sub._id,
     });
+  }
+
+  if (fromScheduler && sub.postValidityAction === 'STOP_AFTER_VALIDITY') {
+    sub.status = SUBSCRIPTION_STATUSES.CANCELLED;
+    sub.mandateStatus = MANDATE_STATUSES.REVOKED;
+    sub.awaitingManualApproval = false;
+    sub.cancelConfirmedAt = new Date();
+    sub.providerNotes = 'AutoPay stopped immediately after validity completed per your selection.';
+    await sub.save();
+
+    await createAndDispatchNotification({
+      userId,
+      type: 'SUBSCRIPTION_STOPPED_AFTER_VALIDITY',
+      category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
+      title: `Stopped After Validity: ${sub.name}`,
+      message: `${sub.name} was stopped immediately when its validity completed. Tap Renew anytime to restart.`,
+      relatedEntityId: sub._id,
+      relatedEntityType: 'SUBSCRIPTION',
+      actionUrl: '/autopay',
+    });
+
+    return { subscription: sub, stoppedAfterValidity: true };
+  }
+
+  if (fromScheduler && sub.postValidityAction === 'PAUSE_AUTOPAY') {
+    const nextPauseUntil = computeNextRenewal(new Date(), sub.billingFrequency);
+    sub.status = SUBSCRIPTION_STATUSES.PAUSED;
+    sub.mandateStatus = MANDATE_STATUSES.PAUSED;
+    sub.awaitingManualApproval = false;
+    sub.pauseConfirmedAt = new Date();
+    sub.pausedUntil = nextPauseUntil;
+    sub.nextRenewalDate = nextPauseUntil;
+    sub.providerNotes = 'AutoPay paused automatically after validity completed per your selection.';
+    await sub.save();
+
+    await createAndDispatchNotification({
+      userId,
+      type: 'SUBSCRIPTION_PAUSED_AFTER_VALIDITY',
+      category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
+      title: `Paused After Validity: ${sub.name}`,
+      message: `${sub.name} was paused when validity completed. Choose Continue, Extend Pause, or Cancel anytime.`,
+      relatedEntityId: sub._id,
+      relatedEntityType: 'SUBSCRIPTION',
+      actionUrl: '/autopay',
+    });
+
+    return { subscription: sub, pausedAfterValidity: true };
   }
 
   if (fromScheduler && sub.instructionMode === 'MANUAL_APPROVAL') {
@@ -744,11 +1025,15 @@ async function triggerSimulatedRenewal(
   return executeSubscriptionDebit(sub);
 }
 
-async function approveManualRenewal(userId, subscriptionId, { transactionPin } = {}) {
+async function approveManualRenewal(userId, subscriptionId, { transactionPin, postValidityAction } = {}) {
   const sub = await Subscription.findOne({ _id: subscriptionId, userId });
   if (!sub) throw new ApiError(404, 'Subscription not found.', 'SUBSCRIPTION_NOT_FOUND');
   if (sub.status !== SUBSCRIPTION_STATUSES.ACTIVE || sub.mandateStatus !== MANDATE_STATUSES.AUTHORIZED) {
     throw new ApiError(400, 'AutoPay mandate is not active.', 'MANDATE_INACTIVE');
+  }
+  if (postValidityAction) {
+    sub.postValidityAction = normalizePostValidityAction(postValidityAction, sub.postValidityAction);
+    await sub.save();
   }
   await verifyUserTransactionPin({
     userId,
@@ -795,7 +1080,11 @@ async function processDueAutoPayInstructions(
   for (const sub of dueMandates) {
     try {
       const res = await triggerSimulatedRenewal(sub.userId, sub._id, { fromScheduler: true });
-      if (res.awaitingApproval) {
+      if (res.stoppedAfterValidity) {
+        summary.results.push({ subscriptionId: sub._id, name: sub.name, outcome: 'STOPPED_AFTER_VALIDITY' });
+      } else if (res.pausedAfterValidity) {
+        summary.results.push({ subscriptionId: sub._id, name: sub.name, outcome: 'PAUSED_AFTER_VALIDITY' });
+      } else if (res.awaitingApproval) {
         summary.awaitedApprovalCount += 1;
         summary.results.push({ subscriptionId: sub._id, name: sub.name, outcome: 'AWAITING_APPROVAL' });
       } else {
@@ -812,16 +1101,21 @@ async function processDueAutoPayInstructions(
 }
 
 module.exports = {
+  POST_VALIDITY_ACTIONS,
   listSubscriptionPlans,
   listUserSubscriptions,
   createSubscription,
   updateAutoPayInstructions,
+  updatePostValidityChoice,
   keepSubscriptionActive,
   requestPauseSubscription,
   confirmProviderPause,
+  extendPauseSubscription,
   requestCancelSubscription,
   confirmProviderCancel,
   resumeSubscription,
+  renewSubscription,
+  deleteSubscription,
   triggerSimulatedRenewal,
   approveManualRenewal,
   processDueAutoPayInstructions,

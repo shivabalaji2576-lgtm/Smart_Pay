@@ -512,5 +512,94 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
     expect(patchRes.body.data.subscription.maxDebitAmount).toBe(350);
     expect(patchRes.body.data.subscription.notifyBeforeDays).toBe(4);
     expect(patchRes.body.data.subscription.retryOnFailure).toBe(false);
+
+    // 6. Post-validity STOP_AFTER_VALIDITY stops without debiting next cycle, supports Renew & Delete
+    const balBeforeStopSub = (
+      await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)
+    ).body.data.wallet.balance;
+
+    const stopSubRes = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'CINEWAVE_PRIME',
+        billingFrequency: 'MONTHLY',
+        postValidityAction: 'STOP_AFTER_VALIDITY',
+        nextRenewalDate: new Date(Date.now() - 60000).toISOString(),
+        transactionPin: '1234',
+      });
+    expect(stopSubRes.status).toBe(201);
+    const stopSubId = stopSubRes.body.data.subscription._id;
+    expect(stopSubRes.body.data.subscription.postValidityAction).toBe('STOP_AFTER_VALIDITY');
+
+    const dueStopRun = await request(app)
+      .post('/api/subscriptions/process-due')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '1234' });
+    expect(dueStopRun.status).toBe(200);
+    expect(
+      dueStopRun.body.data.results.some(
+        (r) => String(r.subscriptionId) === String(stopSubId) && r.outcome === 'STOPPED_AFTER_VALIDITY'
+      )
+    ).toBe(true);
+    expect(
+      (await request(app).get('/api/wallet').set('Authorization', `Bearer ${aaravToken}`)).body.data.wallet.balance
+    ).toBe(balBeforeStopSub);
+
+    // Renew cancelled subscription reactivates mandate
+    const renewStoppedRes = await request(app)
+      .post(`/api/subscriptions/${stopSubId}/renew`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ postValidityAction: 'CONTINUE_AUTOPAY' });
+    expect(renewStoppedRes.status).toBe(200);
+    expect(renewStoppedRes.body.data.subscription.status).toBe('ACTIVE');
+    expect(renewStoppedRes.body.data.subscription.postValidityAction).toBe('CONTINUE_AUTOPAY');
+
+    // 7. Post-validity PAUSE_AUTOPAY pauses automatically when due, supports Extend Pause & Continue
+    const pauseSubRes = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'CLOUDVAULT_2TB',
+        billingFrequency: 'MONTHLY',
+        postValidityAction: 'PAUSE_AUTOPAY',
+        nextRenewalDate: new Date(Date.now() - 60000).toISOString(),
+        transactionPin: '1234',
+      });
+    expect(pauseSubRes.status).toBe(201);
+    const pauseSubId = pauseSubRes.body.data.subscription._id;
+
+    const duePauseRun = await request(app)
+      .post('/api/subscriptions/process-due')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ transactionPin: '1234' });
+    expect(duePauseRun.status).toBe(200);
+    expect(
+      duePauseRun.body.data.results.some(
+        (r) => String(r.subscriptionId) === String(pauseSubId) && r.outcome === 'PAUSED_AFTER_VALIDITY'
+      )
+    ).toBe(true);
+
+    const extRes = await request(app)
+      .post(`/api/subscriptions/${pauseSubId}/extend-pause`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ extendDays: 30 });
+    expect(extRes.status).toBe(200);
+    expect(extRes.body.data.subscription.pauseExtensionCount).toBe(1);
+    expect(extRes.body.data.subscription.status).toBe('PAUSED');
+
+    const resumeRes = await request(app)
+      .post(`/api/subscriptions/${pauseSubId}/resume`)
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(resumeRes.status).toBe(200);
+    expect(resumeRes.body.data.subscription.status).toBe('ACTIVE');
+    expect(resumeRes.body.data.subscription.postValidityAction).toBe('CONTINUE_AUTOPAY');
+
+    // Delete AutoPay mandate cleanly
+    const delRes = await request(app)
+      .delete(`/api/subscriptions/${stopSubId}`)
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.data.deletedId).toBe(String(stopSubId));
   });
 });
