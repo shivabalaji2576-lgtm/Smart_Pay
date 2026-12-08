@@ -9,6 +9,7 @@ const ApiError = require('../utils/ApiError');
 const { sanitizeUser } = require('../services/authService');
 const { createAndDispatchNotification } = require('../services/notificationService');
 const { logAudit } = require('../services/auditService');
+const { normalizePhoneNumber, buildPhoneLookupCandidates } = require('../utils/phoneUtils');
 
 const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),
@@ -134,17 +135,53 @@ async function addBeneficiary(req, res) {
   }
   const { name, identifier, nickname, isFavorite } = parsed.data;
   const cleanId = identifier.toLowerCase();
+  const normalizedPhone = normalizePhoneNumber(identifier);
+  const mobileCandidates = buildPhoneLookupCandidates(identifier);
+
   const targetUser = await User.findOne({
-    $or: [{ smartPayId: cleanId }, { mobile: identifier }, { upiStyleId: cleanId }],
+    $or: [
+      { smartPayId: cleanId },
+      { upiStyleId: cleanId },
+      ...mobileCandidates.map((mobile) => ({ mobile })),
+    ],
   });
+
+  const resolvedMobile = targetUser ? targetUser.mobile : normalizedPhone;
+  const resolvedSmartPayId = targetUser ? targetUser.smartPayId : cleanId.includes('@') ? cleanId : '';
+  const resolvedUpiStyleId = targetUser ? targetUser.upiStyleId : cleanId;
+
+  const existingFilters = [
+    ...(resolvedMobile ? [{ mobile: resolvedMobile }] : []),
+    ...(resolvedSmartPayId ? [{ smartPayId: resolvedSmartPayId }] : []),
+    ...(targetUser ? [{ beneficiaryUserId: targetUser._id }] : []),
+  ];
+
+  if (existingFilters.length > 0) {
+    const existing = await Beneficiary.findOne({
+      userId: req.user._id,
+      $or: existingFilters,
+    });
+    if (existing) {
+      existing.name = name || existing.name;
+      existing.nickname = nickname || existing.nickname;
+      if (isFavorite !== undefined) existing.isFavorite = Boolean(isFavorite);
+      if (resolvedMobile && !existing.mobile) existing.mobile = resolvedMobile;
+      await existing.save();
+      return res.status(200).json({
+        success: true,
+        message: 'Contact is already in your saved contact list.',
+        data: { beneficiary: existing, alreadySaved: true },
+      });
+    }
+  }
 
   const beneficiary = await Beneficiary.create({
     userId: req.user._id,
     beneficiaryUserId: targetUser ? targetUser._id : null,
-    name: targetUser ? targetUser.fullName : name,
-    smartPayId: targetUser ? targetUser.smartPayId : cleanId.includes('@') ? cleanId : '',
-    mobile: targetUser ? targetUser.mobile : /^\d+$/.test(identifier) ? identifier : '',
-    upiStyleId: targetUser ? targetUser.upiStyleId : cleanId,
+    name: targetUser && !name ? targetUser.fullName : name,
+    smartPayId: resolvedSmartPayId,
+    mobile: resolvedMobile,
+    upiStyleId: resolvedUpiStyleId,
     nickname: nickname || name,
     isFavorite: Boolean(isFavorite),
     isTrusted: true,

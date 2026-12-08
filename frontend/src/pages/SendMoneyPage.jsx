@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
@@ -14,6 +14,9 @@ import {
   Contact,
   Phone,
   X,
+  CheckCircle2,
+  UserPlus,
+  RefreshCw,
 } from 'lucide-react';
 import api from '../services/api';
 import { Card, CheckoutStage } from '../components/common/UI';
@@ -21,8 +24,14 @@ import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import {
   arePhoneNumbersEqual,
   checkContactPickerSupport,
+  clearSyncedDeviceContacts,
   detectClientDevice,
+  findMatchingPhoneContact,
+  isPartialPhoneNumberInput,
+  loadSyncedDeviceContacts,
+  mergeAndSaveSyncedDeviceContacts,
   pickMobilePhoneContact,
+  syncMobilePhoneContacts,
 } from '../utils/contactDetection';
 import { formatINR } from '../utils/format';
 
@@ -40,21 +49,34 @@ export default function SendMoneyPage() {
   const qrScheme = searchParams.get('scheme') || '';
   const isQrScan = searchParams.get('source') === 'qr' || Boolean(qrToken);
   const navigate = useNavigate();
+  const { user } = useSelector((s) => s.auth);
+  const userId = user?.id || user?._id || '';
   const { wallet } = useSelector((s) => s.wallet);
 
   const [beneficiaries, setBeneficiaries] = useState([]);
+  const [syncedContacts, setSyncedContacts] = useState(() => loadSyncedDeviceContacts(user?.id || user?._id));
   const [recipientIdentifier, setRecipientIdentifier] = useState(searchParams.get('to') || '');
   const [selectedBeneficiary, setSelectedBeneficiary] = useState(null);
   const [deviceInfo] = useState(() => detectClientDevice());
   const [contactPickerSupport, setContactPickerSupport] = useState({ supported: false, reason: 'CHECKING' });
   const [selectedContact, setSelectedContact] = useState(null);
   const [resolvedContactTarget, setResolvedContactTarget] = useState(null);
+  const [resolvingTypedRecipient, setResolvingTypedRecipient] = useState(false);
+  const [typedResolvedTarget, setTypedResolvedTarget] = useState(null);
   const [contactFeedback, setContactFeedback] = useState('');
   const [pickingContact, setPickingContact] = useState(false);
+  const [syncingContacts, setSyncingContacts] = useState(false);
+  const [showSaveContactForm, setShowSaveContactForm] = useState(false);
+  const [newContactName, setNewContactName] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [description, setDescription] = useState(searchParams.get('note') || '');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setSyncedContacts(loadSyncedDeviceContacts(userId));
+  }, [userId]);
 
   useEffect(() => {
     let active = true;
@@ -140,6 +162,9 @@ export default function SendMoneyPage() {
         setSelectedContact(contactObj);
         setSelectedBeneficiary(null);
         setRecipientIdentifier(res.normalizedPhone);
+        if (userId) {
+          setSyncedContacts(mergeAndSaveSyncedDeviceContacts(userId, [contactObj]));
+        }
         await lookupContactRecipient(res.normalizedPhone);
         toast.success(`Selected ${res.name} (${res.normalizedPhone})`);
       } else if (res.status === 'PERMISSION_DENIED') {
@@ -171,11 +196,151 @@ export default function SendMoneyPage() {
     }
   }
 
+  const liveContactCheck = useMemo(
+    () => findMatchingPhoneContact(recipientIdentifier, syncedContacts, beneficiaries),
+    [recipientIdentifier, syncedContacts, beneficiaries]
+  );
+
+  const isPartialPhone = useMemo(
+    () => isPartialPhoneNumberInput(recipientIdentifier),
+    [recipientIdentifier]
+  );
+
+  const partialPhoneSuggestions = useMemo(() => {
+    if (!isPartialPhone) return [];
+    const digits = String(recipientIdentifier || '').replace(/\D/g, '');
+    if (digits.length < 3) return [];
+
+    const combined = [];
+    const seenPhones = new Set();
+
+    for (const c of syncedContacts) {
+      const norm = c?.normalizedPhone || '';
+      if (!norm || !norm.includes(digits) || seenPhones.has(norm)) continue;
+      seenPhones.add(norm);
+      combined.push({ key: `dev-${norm}`, name: c.name, phone: norm, source: 'Phone Contact' });
+    }
+    for (const b of beneficiaries) {
+      const mobileDigits = String(b?.mobile || '').replace(/\D/g, '');
+      const cleanMobile = mobileDigits.length > 10 ? mobileDigits.slice(-10) : mobileDigits;
+      if (!cleanMobile || !cleanMobile.includes(digits) || seenPhones.has(cleanMobile)) continue;
+      seenPhones.add(cleanMobile);
+      combined.push({ key: `ben-${b._id}`, name: b.name, phone: cleanMobile, source: 'Saved Contact', ben: b });
+    }
+    return combined.slice(0, 5);
+  }, [isPartialPhone, recipientIdentifier, syncedContacts, beneficiaries]);
+
+  useEffect(() => {
+    const phone = liveContactCheck.normalizedPhone;
+    if (!phone) {
+      setTypedResolvedTarget(null);
+      setResolvingTypedRecipient(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setResolvingTypedRecipient(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/wallet/resolve-recipient', {
+          params: { identifier: phone },
+        });
+        if (!cancelled) {
+          setTypedResolvedTarget(res.data?.data || null);
+        }
+      } catch {
+        if (!cancelled) {
+          setTypedResolvedTarget(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setResolvingTypedRecipient(false);
+        }
+      }
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [liveContactCheck.normalizedPhone]);
+
+  useEffect(() => {
+    setShowSaveContactForm(false);
+    setNewContactName('');
+  }, [liveContactCheck.normalizedPhone]);
+
+  async function handleSyncPhoneContacts() {
+    if (!deviceInfo.isMobile) return;
+    setContactFeedback('');
+    if (!contactPickerSupport.supported) {
+      const msg = 'Phone Contact Sync requires a supported mobile browser (e.g., Chrome on Android).';
+      setContactFeedback(msg);
+      toast(msg, { icon: 'ℹ️' });
+      return;
+    }
+
+    setSyncingContacts(true);
+    try {
+      const res = await syncMobilePhoneContacts();
+      if (res.status === 'SYNCED') {
+        const merged = mergeAndSaveSyncedDeviceContacts(userId, res.contacts);
+        setSyncedContacts(merged);
+        toast.success(`Synced ${res.contacts.length} phone contact(s) for live checking.`);
+      } else if (res.status === 'PERMISSION_DENIED') {
+        const msg = 'Contacts permission was denied. Grant permission or enter numbers manually.';
+        setContactFeedback(msg);
+        toast.error(msg);
+      } else if (res.status === 'NO_USABLE_PHONE') {
+        toast.error('No usable phone numbers found in selected contacts.');
+      }
+    } finally {
+      setSyncingContacts(false);
+    }
+  }
+
+  async function handleQuickSaveContact(e) {
+    e.preventDefault();
+    const targetPhone = liveContactCheck.normalizedPhone || recipientIdentifier.trim();
+    const cleanName = newContactName.trim();
+    if (!targetPhone || cleanName.length < 2) {
+      toast.error('Enter a contact name (min 2 characters).');
+      return;
+    }
+    setSavingContact(true);
+    try {
+      const res = await api.post('/users/beneficiaries', {
+        name: cleanName,
+        identifier: targetPhone,
+      });
+      const listRes = await api.get('/users/beneficiaries');
+      setBeneficiaries(listRes.data?.data?.beneficiaries || []);
+      setShowSaveContactForm(false);
+      setNewContactName('');
+      toast.success(
+        res.data?.data?.alreadySaved
+          ? `${cleanName} updated in your contact list.`
+          : `Saved ${cleanName} (${targetPhone}) to your contact list.`
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to save contact.');
+    } finally {
+      setSavingContact(false);
+    }
+  }
+
   const isSelectedContactMatch = Boolean(
     deviceInfo.isMobile &&
       selectedContact &&
       arePhoneNumbersEqual(selectedContact.rawPhone, recipientIdentifier)
   );
+
+  const matchedMobileDevicePhone =
+    deviceInfo.isMobile && isSelectedContactMatch
+      ? selectedContact.rawPhone
+      : deviceInfo.isMobile && liveContactCheck.matchedDeviceContact
+      ? liveContactCheck.matchedDeviceContact.rawPhone
+      : null;
 
   async function handleContinue(e) {
     e.preventDefault();
@@ -202,9 +367,9 @@ export default function SendMoneyPage() {
       amount: numericAmount,
       description: description.trim(),
       deviceType: deviceInfo.deviceType,
-      selectedFromContacts: Boolean(deviceInfo.isMobile && selectedContact),
+      selectedFromContacts: Boolean(matchedMobileDevicePhone || (deviceInfo.isMobile && selectedContact)),
       selectedContactPhone:
-        deviceInfo.isMobile && selectedContact ? selectedContact.rawPhone : null,
+        matchedMobileDevicePhone || (deviceInfo.isMobile && selectedContact ? selectedContact.rawPhone : null),
       ...(qrToken ? { qrToken } : {}),
     };
 
@@ -352,15 +517,35 @@ export default function SendMoneyPage() {
                 Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
               </label>
               {deviceInfo.isMobile && (
-                <button
-                  type="button"
-                  disabled={pickingContact || submitting}
-                  onClick={handleChooseFromContacts}
-                  className="sp-glass-emerald-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition hover:brightness-105 disabled:opacity-50"
-                >
-                  <Contact className="h-3.5 w-3.5" />
-                  <span>{pickingContact ? 'Opening Contacts...' : 'Choose from Phone Contacts'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={pickingContact || submitting}
+                    onClick={handleChooseFromContacts}
+                    className="sp-glass-emerald-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition hover:brightness-105 disabled:opacity-50"
+                  >
+                    <Contact className="h-3.5 w-3.5" />
+                    <span>{pickingContact ? 'Opening...' : 'Choose Contact'}</span>
+                  </button>
+                  {contactPickerSupport.supported && (
+                    <button
+                      type="button"
+                      disabled={syncingContacts || submitting}
+                      onClick={handleSyncPhoneContacts}
+                      className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)] disabled:opacity-50"
+                      title="Sync contacts from your phone so typed numbers auto-verify instantly"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${syncingContacts ? 'animate-spin' : ''}`} />
+                      <span>
+                        {syncingContacts
+                          ? 'Syncing...'
+                          : syncedContacts.length > 0
+                          ? `Synced (${syncedContacts.length})`
+                          : 'Sync Contacts'}
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
@@ -376,6 +561,205 @@ export default function SendMoneyPage() {
               placeholder="e.g. 9876501234, friend@okaxis, store@ybl, or priya3211@smartpay"
               className="sp-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
             />
+
+            {/* Partial digit autocomplete suggestions while entering a phone number */}
+            {isPartialPhone && !selectedContact && (
+              <div className="mt-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-2.5 text-[11px]">
+                <p className="font-medium text-[var(--sp-muted)]">
+                  Keep entering digits (10 digits) to verify whether this number is in your contact list.
+                </p>
+                {partialPhoneSuggestions.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {partialPhoneSuggestions.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setRecipientIdentifier(item.phone);
+                          if (item.ben) setSelectedBeneficiary(item.ben);
+                          setFormError('');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sp-primary)]/40 bg-[var(--sp-primary-soft)] px-2.5 py-1 text-[11px] font-bold text-[var(--sp-primary-ink)]"
+                      >
+                        <UserCheck className="h-3 w-3" />
+                        <span>{item.name}</span>
+                        <span className="font-mono opacity-80">{item.phone}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Live Contact-List Check Result when a complete phone number is entered directly */}
+            {liveContactCheck.isPhoneNumber && !isSelectedContactMatch && (
+              <div
+                className={`mt-2.5 space-y-2 rounded-xl border p-3 text-xs ${
+                  liveContactCheck.inAnyContactList
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                    : 'border-amber-500/35 bg-amber-500/10 text-amber-950 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    {liveContactCheck.matchedDeviceContact ? (
+                      <>
+                        <p className="flex items-center gap-1.5 font-extrabold">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>Found in Phone Contacts: {liveContactCheck.matchedDeviceContact.name}</span>
+                        </p>
+                        <p className="font-mono text-[11px] opacity-90">
+                          Number: {liveContactCheck.normalizedPhone} • Verified from synced device contacts
+                        </p>
+                      </>
+                    ) : liveContactCheck.matchedSavedContact ? (
+                      <>
+                        <p className="flex items-center gap-1.5 font-extrabold">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>Found in Saved Contact List: {liveContactCheck.matchedSavedContact.name}</span>
+                        </p>
+                        <p className="font-mono text-[11px] opacity-90">
+                          Number: {liveContactCheck.normalizedPhone} • Saved SmartPay contact
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="flex items-center gap-1.5 font-extrabold">
+                          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span>Number Not Found in Contact List</span>
+                        </p>
+                        <p className="text-[11px] opacity-90">
+                          <span className="font-mono font-semibold">{liveContactCheck.normalizedPhone}</span> was not found in{' '}
+                          {syncedContacts.length > 0
+                            ? `your ${syncedContacts.length} synced phone contact(s) or ${beneficiaries.length} saved contact(s).`
+                            : `your ${beneficiaries.length} saved SmartPay contact(s).`}
+                        </p>
+                      </>
+                    )}
+
+                    {resolvingTypedRecipient ? (
+                      <p className="text-[11px] opacity-75">Checking SmartPay directory...</p>
+                    ) : typedResolvedTarget ? (
+                      <p className="text-[11px] font-semibold">
+                        {typedResolvedTarget.isExternal
+                          ? `External Mobile Recipient (${typedResolvedTarget.displayName})`
+                          : `SmartPay User: ${typedResolvedTarget.displayName} (${typedResolvedTarget.identifier})`}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      liveContactCheck.matchedDeviceContact
+                        ? 'bg-emerald-600 text-white'
+                        : liveContactCheck.matchedSavedContact
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-amber-600 text-white'
+                    }`}
+                  >
+                    {liveContactCheck.matchedDeviceContact
+                      ? 'In Phone Contacts'
+                      : liveContactCheck.matchedSavedContact
+                      ? 'In Contact List'
+                      : 'Not Saved'}
+                  </span>
+                </div>
+
+                {/* Quick actions: Sync from Mobile OS Contact Picker or Save into Contact List */}
+                {!liveContactCheck.inAnyContactList && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {deviceInfo.isMobile && contactPickerSupport.supported && (
+                      <button
+                        type="button"
+                        disabled={syncingContacts}
+                        onClick={handleSyncPhoneContacts}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
+                      >
+                        <Contact className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>
+                          {syncedContacts.length > 0 ? 'Re-sync Phone Contacts' : 'Check in Phone Contacts'}
+                        </span>
+                      </button>
+                    )}
+                    {!showSaveContactForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const defaultName =
+                            typedResolvedTarget && !typedResolvedTarget.isExternal
+                              ? typedResolvedTarget.displayName
+                              : '';
+                          setNewContactName(defaultName || '');
+                          setShowSaveContactForm(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
+                      >
+                        <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Save to Contact List</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {showSaveContactForm && !liveContactCheck.inAnyContactList && (
+                  <div className="flex flex-col gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-2.5 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      value={newContactName}
+                      onChange={(e) => setNewContactName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleQuickSaveContact(e);
+                        }
+                      }}
+                      placeholder="Contact name (e.g. Rahul)"
+                      className="min-w-0 flex-1 rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
+                    />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={savingContact || newContactName.trim().length < 2}
+                        onClick={handleQuickSaveContact}
+                        className="sp-btn-primary !min-h-0 rounded-lg px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                      >
+                        {savingContact ? 'Saving...' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSaveContactForm(false)}
+                        className="rounded-lg border border-[var(--sp-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--sp-text)]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact && (
+                  <p className="text-[11px] opacity-85">
+                    Matched your synced phone contact — Trust confirmation can be skipped if security checks pass.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {deviceInfo.isMobile && syncedContacts.length > 0 && !selectedContact && (
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--sp-muted)]">
+                <span>Checking against {syncedContacts.length} synced phone contact(s) locally on this device.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearSyncedDeviceContacts(userId);
+                    setSyncedContacts([]);
+                    toast.success('Cleared cached phone contacts from this device.');
+                  }}
+                  className="shrink-0 font-semibold underline hover:text-[var(--sp-text)]"
+                >
+                  Clear Cache
+                </button>
+              </div>
+            )}
 
             {deviceInfo.isMobile && selectedContact && (
               <div

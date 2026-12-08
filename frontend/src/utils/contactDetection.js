@@ -168,3 +168,160 @@ export async function pickMobilePhoneContact(env = typeof navigator !== 'undefin
     return { status: 'UNAVAILABLE', error: err?.message || '' };
   }
 }
+
+/**
+ * Prompts mobile user via Web Contact Picker API to share multiple phone contacts
+ * strictly on the client device for real-time number-entry lookup (never uploaded).
+ */
+export async function syncMobilePhoneContacts(env = typeof navigator !== 'undefined' ? navigator : null) {
+  if (!env || !('contacts' in env) || typeof env.contacts?.select !== 'function') {
+    return { status: 'UNSUPPORTED', contacts: [] };
+  }
+
+  try {
+    const selected = await env.contacts.select(['name', 'tel'], { multiple: true });
+    if (!Array.isArray(selected) || selected.length === 0) {
+      return { status: 'CANCELLED', contacts: [] };
+    }
+
+    const parsed = [];
+    for (const contact of selected) {
+      const contactName =
+        Array.isArray(contact?.name) && contact.name[0]
+          ? String(contact.name[0]).trim()
+          : 'Phone Contact';
+      const rawTels = Array.isArray(contact?.tel) ? contact.tel : [];
+      const usablePhones = rawTels
+        .map((raw) => ({
+          raw: String(raw || '').trim(),
+          normalized: normalizePhoneNumber(raw),
+        }))
+        .filter((item) => Boolean(item.normalized));
+
+      if (usablePhones.length > 0) {
+        parsed.push({
+          name: contactName,
+          rawPhone: usablePhones[0].raw,
+          normalizedPhone: usablePhones[0].normalized,
+          allPhones: usablePhones,
+        });
+      }
+    }
+
+    return {
+      status: parsed.length > 0 ? 'SYNCED' : 'NO_USABLE_PHONE',
+      contacts: parsed,
+    };
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+      return { status: 'PERMISSION_DENIED', contacts: [] };
+    }
+    if (err?.name === 'InvalidStateError') {
+      return { status: 'BUSY', contacts: [] };
+    }
+    return { status: 'UNAVAILABLE', contacts: [], error: err?.message || '' };
+  }
+}
+
+function getSyncedContactsStorageKey(userId) {
+  return `smartpay_device_contacts_${userId || 'anon'}`;
+}
+
+export function loadSyncedDeviceContacts(userId) {
+  if (typeof localStorage === 'undefined' || !userId) return [];
+  try {
+    const raw = localStorage.getItem(getSyncedContactsStorageKey(userId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mergeAndSaveSyncedDeviceContacts(userId, incomingContacts = []) {
+  const existing = loadSyncedDeviceContacts(userId);
+  const byPhone = new Map();
+
+  for (const item of [...existing, ...incomingContacts]) {
+    if (!item?.normalizedPhone) continue;
+    const prev = byPhone.get(item.normalizedPhone);
+    byPhone.set(item.normalizedPhone, {
+      name: item.name || prev?.name || 'Phone Contact',
+      rawPhone: item.rawPhone || prev?.rawPhone || item.normalizedPhone,
+      normalizedPhone: item.normalizedPhone,
+      allPhones: item.allPhones?.length ? item.allPhones : prev?.allPhones || [],
+    });
+  }
+
+  const merged = Array.from(byPhone.values());
+  if (typeof localStorage !== 'undefined' && userId) {
+    try {
+      localStorage.setItem(getSyncedContactsStorageKey(userId), JSON.stringify(merged));
+    } catch {
+      // ignore quota/storage errors
+    }
+  }
+  return merged;
+}
+
+export function clearSyncedDeviceContacts(userId) {
+  if (typeof localStorage !== 'undefined' && userId) {
+    try {
+      localStorage.removeItem(getSyncedContactsStorageKey(userId));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function isPartialPhoneNumberInput(rawInput) {
+  const input = String(rawInput || '').replace(/^tel:/i, '').trim();
+  if (!input || /[a-zA-Z@]/.test(input)) return false;
+  const digits = input.replace(/\D/g, '');
+  return digits.length >= 3 && digits.length < 10;
+}
+
+/**
+ * Matches a complete entered mobile number against device-synced contacts and SmartPay saved contacts.
+ */
+export function findMatchingPhoneContact(
+  rawInput,
+  syncedDeviceContacts = [],
+  savedBeneficiaries = []
+) {
+  const normalizedPhone = normalizePhoneNumber(rawInput);
+  if (!normalizedPhone) {
+    return {
+      isPhoneNumber: false,
+      normalizedPhone: '',
+      matchedDeviceContact: null,
+      matchedSavedContact: null,
+      inAnyContactList: false,
+    };
+  }
+
+  const matchedDeviceContact =
+    (syncedDeviceContacts || []).find((contact) => {
+      if (arePhoneNumbersEqual(contact?.normalizedPhone || contact?.rawPhone, normalizedPhone)) {
+        return true;
+      }
+      return Array.isArray(contact?.allPhones)
+        ? contact.allPhones.some((p) => arePhoneNumbersEqual(p?.normalized || p?.raw, normalizedPhone))
+        : false;
+    }) || null;
+
+  const matchedSavedContact =
+    (savedBeneficiaries || []).find((ben) =>
+      arePhoneNumbersEqual(ben?.mobile, normalizedPhone) ||
+      arePhoneNumbersEqual(ben?.upiStyleId, normalizedPhone) ||
+      arePhoneNumbersEqual(ben?.smartPayId, normalizedPhone)
+    ) || null;
+
+  return {
+    isPhoneNumber: true,
+    normalizedPhone,
+    matchedDeviceContact,
+    matchedSavedContact,
+    inAnyContactList: Boolean(matchedDeviceContact || matchedSavedContact),
+  };
+}
