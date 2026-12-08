@@ -13,6 +13,7 @@ const {
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateReference, hashToken, formatMoney } = require('../utils/helpers');
+const { normalizePhoneNumber } = require('../utils/phoneUtils');
 const walletService = require('./walletService');
 const fraudService = require('./fraudService');
 const { ensureQrTokenPayable, verifyQrPayload } = require('./qrService');
@@ -96,6 +97,10 @@ function serializeIntentForCurrentStep(intent, currentWalletBalance = null) {
     workflowStatus: intent.workflowStatus,
     nextStep: getNextStep(intent),
     requiresTrustVerification: intent.requiresTrustVerification,
+    deviceType: intent.deviceType || 'LEGACY',
+    selectedFromContacts: Boolean(intent.selectedFromContacts),
+    contactMatchVerified: Boolean(intent.contactMatchVerified),
+    trustDecisionReason: intent.trustDecisionReason || '',
     qrToken: intent.qrToken || null,
     qrMetadata: intent.qrMetadata || null,
     isVerifiedMerchant: Boolean(intent.qrMetadata?.isVerifiedMerchant),
@@ -187,6 +192,50 @@ async function validateDraftInputs({ user, recipientIdentifier, amount, simulate
   };
 }
 
+function evaluateContactMatch({
+  deviceType = 'LEGACY',
+  selectedFromContacts = false,
+  selectedContactPhone = null,
+  rawRecipientInput = '',
+  target = null,
+}) {
+  if (deviceType !== 'MOBILE') {
+    return {
+      deviceType: deviceType === 'DESKTOP' ? 'DESKTOP' : 'LEGACY',
+      selectedFromContacts: false,
+      contactMatchVerified: false,
+      contactPhoneDigest: null,
+      matchedTargetDigest: null,
+    };
+  }
+
+  if (!selectedFromContacts || !selectedContactPhone) {
+    return {
+      deviceType: 'MOBILE',
+      selectedFromContacts: false,
+      contactMatchVerified: false,
+      contactPhoneDigest: null,
+      matchedTargetDigest: null,
+    };
+  }
+
+  const normContact = normalizePhoneNumber(selectedContactPhone);
+  const normInput = normalizePhoneNumber(rawRecipientInput);
+  const isPhoneMatch = Boolean(normContact && normInput && normContact === normInput);
+  const targetMatchesPhone =
+    !target?.recipientUser?.mobile ||
+    normalizePhoneNumber(target.recipientUser.mobile) === normContact;
+
+  const matched = Boolean(isPhoneMatch && targetMatchesPhone);
+  return {
+    deviceType: 'MOBILE',
+    selectedFromContacts: true,
+    contactMatchVerified: matched,
+    contactPhoneDigest: matched ? hashToken(normContact) : null,
+    matchedTargetDigest: matched ? hashToken(String(target?.identifier || '').toLowerCase()) : null,
+  };
+}
+
 /**
  * STEP 1: Create draft PaymentIntent (never executes payment, never reveals trust/risk).
  */
@@ -199,11 +248,21 @@ async function createPaymentIntent({
   simulateFailure = false,
   paymentRequestId = null,
   qrToken = null,
+  deviceType = 'LEGACY',
+  selectedFromContacts = false,
+  selectedContactPhone = null,
 }) {
   const { cleanAmount, feeAmount, totalPayable, target, recipientName, wallet } =
     await validateDraftInputs({ user, recipientIdentifier, amount, simulateFailure, qrToken });
 
   const recipientType = target.isExternal ? 'EXTERNAL_CUSTOMER' : 'SMARTPAY_USER';
+  const contactCheck = evaluateContactMatch({
+    deviceType,
+    selectedFromContacts,
+    selectedContactPhone,
+    rawRecipientInput: recipientIdentifier,
+    target,
+  });
 
   const intent = await PaymentIntent.create({
     intentRef: generateReference('INT'),
@@ -221,6 +280,11 @@ async function createPaymentIntent({
     simulateFailure: Boolean(simulateFailure),
     paymentRequestId: paymentRequestId || null,
     qrToken: qrToken || null,
+    deviceType: contactCheck.deviceType,
+    selectedFromContacts: contactCheck.selectedFromContacts,
+    contactMatchVerified: contactCheck.contactMatchVerified,
+    contactPhoneDigest: contactCheck.contactPhoneDigest,
+    matchedTargetDigest: contactCheck.matchedTargetDigest,
     workflowStatus: 'DRAFT',
     stateHistory: [{ state: 'DRAFT', at: new Date(), note: 'Recipient and amount entered' }],
     expiresAt: new Date(Date.now() + INTENT_TTL_MS),
@@ -232,7 +296,13 @@ async function createPaymentIntent({
     action: 'PAYMENT_INTENT_CREATED',
     targetType: 'PaymentIntent',
     targetId: intent._id,
-    metadata: { amount: cleanAmount, recipientIdentifier: target.identifier, recipientType },
+    metadata: {
+      amount: cleanAmount,
+      recipientIdentifier: target.identifier,
+      recipientType,
+      deviceType: contactCheck.deviceType,
+      contactMatchVerified: contactCheck.contactMatchVerified,
+    },
   });
 
   return serializeIntentForCurrentStep(intent, wallet.balance);
@@ -248,6 +318,9 @@ async function updatePaymentIntentDraft({
   amount,
   description = '',
   category = TRANSACTION_CATEGORIES.TRANSFER,
+  deviceType = undefined,
+  selectedFromContacts = false,
+  selectedContactPhone = null,
 }) {
   const intent = await loadOwnedIntent(user._id, intentId);
   if (!['DRAFT', 'REVIEWED'].includes(intent.workflowStatus)) {
@@ -266,6 +339,15 @@ async function updatePaymentIntentDraft({
       simulateFailure: intent.simulateFailure,
     });
 
+  const effectiveDeviceType = deviceType || intent.deviceType || 'LEGACY';
+  const contactCheck = evaluateContactMatch({
+    deviceType: effectiveDeviceType,
+    selectedFromContacts,
+    selectedContactPhone,
+    rawRecipientInput: recipientIdentifier,
+    target,
+  });
+
   intent.recipientUserId = target.userId || null;
   intent.recipientType = target.isExternal ? 'EXTERNAL_CUSTOMER' : 'SMARTPAY_USER';
   intent.recipientIdentifier = target.identifier;
@@ -276,6 +358,11 @@ async function updatePaymentIntentDraft({
   intent.walletBalanceSnapshot = wallet.balance;
   intent.category = category;
   intent.description = String(description || '').trim();
+  intent.deviceType = contactCheck.deviceType;
+  intent.selectedFromContacts = contactCheck.selectedFromContacts;
+  intent.contactMatchVerified = contactCheck.contactMatchVerified;
+  intent.contactPhoneDigest = contactCheck.contactPhoneDigest;
+  intent.matchedTargetDigest = contactCheck.matchedTargetDigest;
   intent.workflowStatus = 'DRAFT';
   intent.reviewedAt = null;
   appendStateHistory(intent, 'DRAFT', 'Payment details edited before PIN');
@@ -418,15 +505,57 @@ async function verifyIntentPin({ userId, intentId, pin }) {
     recipientIdentifier: intent.recipientIdentifier,
   });
 
-  const requiresTrust = Boolean(
+  let requiresTrust = Boolean(
     risk.isUnknownRecipient ||
       risk.assessment.riskLevel !== 'LOW_RISK' ||
       risk.assessment.mandatoryBlocked
   );
+  let trustDecisionReason = '';
+
+  if (intent.flowType !== 'QR_PAYMENT') {
+    if (intent.deviceType === 'DESKTOP') {
+      // Desktop/laptop transfers always verify recipient trust regardless of saved beneficiaries
+      requiresTrust = true;
+      trustDecisionReason =
+        'Desktop/laptop access always requires explicit recipient trust verification.';
+    } else if (intent.deviceType === 'MOBILE') {
+      const expectedTargetDigest = hashToken(
+        String(intent.recipientIdentifier || '').toLowerCase()
+      );
+      const validMatchedContact = Boolean(
+        intent.selectedFromContacts &&
+          intent.contactMatchVerified &&
+          intent.contactPhoneDigest &&
+          intent.matchedTargetDigest === expectedTargetDigest
+      );
+      const securityClear =
+        !risk.hasMandatorySecurityRisk && !risk.assessment.mandatoryBlocked;
+
+      if (validMatchedContact && securityClear) {
+        requiresTrust = false;
+        trustDecisionReason =
+          'Skipped: Recipient matched your selected mobile contact and passed mandatory security checks.';
+      } else {
+        requiresTrust = true;
+        if (!securityClear) {
+          trustDecisionReason = risk.assessment.mandatoryBlocked
+            ? 'Mandatory high-risk security block detected — trust review required.'
+            : 'Security risk indicators detected on this recipient.';
+        } else if (intent.selectedFromContacts && !intent.contactMatchVerified) {
+          trustDecisionReason =
+            'Entered number does not match the selected phone contact — verify recipient trust.';
+        } else {
+          trustDecisionReason =
+            'Manually entered or unverified contact — confirm recipient trust before paying.';
+        }
+      }
+    }
+  }
 
   const authorizationChallenge = crypto.randomBytes(32).toString('hex');
   intent.pinVerifiedAt = new Date();
   intent.requiresTrustVerification = requiresTrust;
+  intent.trustDecisionReason = trustDecisionReason;
   intent.isUnknownRecipient = Boolean(risk.isUnknownRecipient);
   intent.mandatoryBlocked = Boolean(risk.assessment.mandatoryBlocked);
   intent.riskAssessmentId = risk.assessment._id;
@@ -450,9 +579,18 @@ async function verifyIntentPin({ userId, intentId, pin }) {
     }
   } else if (requiresTrust) {
     intent.workflowStatus = 'PIN_VERIFIED';
+    appendStateHistory(
+      intent,
+      'PIN_VERIFIED',
+      trustDecisionReason || 'Recipient trust verification required'
+    );
   } else {
     intent.workflowStatus = 'READY_TO_PAY';
-    appendStateHistory(intent, 'READY_TO_PAY', 'Known trusted beneficiary; trust step skipped');
+    appendStateHistory(
+      intent,
+      'READY_TO_PAY',
+      trustDecisionReason || 'Known trusted beneficiary; trust step skipped'
+    );
   }
 
   await intent.save();

@@ -208,8 +208,32 @@ async function createPaymentRequest(req, res) {
   });
 }
 
+async function resolveRecipient(req, res) {
+  const identifier = String(req.query.identifier || '').trim();
+  if (!identifier) {
+    throw new ApiError(400, 'Recipient identifier is required.', 'RECIPIENT_REQUIRED');
+  }
+  const target = await walletService.resolveRecipientTarget(identifier, {
+    allowExternal: true,
+    senderUserId: req.user._id,
+  });
+  const isSelf = Boolean(!target.isExternal && target.userId && target.userId.equals(req.user._id));
+  res.json({
+    success: true,
+    data: {
+      isSelf,
+      isExternal: target.isExternal,
+      identifier: target.identifier,
+      displayName: target.displayName,
+      isMerchant: Boolean(target.merchant),
+      recipientMobile: target.recipientUser?.mobile || null,
+    },
+  });
+}
+
 module.exports = {
   getWallet,
+  resolveRecipient,
   linkSimulatedBank,
   addMoney,
   transfer,

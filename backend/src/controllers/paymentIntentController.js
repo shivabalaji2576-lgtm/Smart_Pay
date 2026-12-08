@@ -11,6 +11,9 @@ const createIntentSchema = z.object({
   simulateFailure: z.boolean().optional().default(false),
   paymentRequestId: z.string().nullable().optional(),
   qrToken: z.string().trim().max(80).nullable().optional(),
+  deviceType: z.enum(['MOBILE', 'DESKTOP', 'LEGACY']).optional().default('LEGACY'),
+  selectedFromContacts: z.boolean().optional().default(false),
+  selectedContactPhone: z.string().trim().max(40).nullable().optional(),
 });
 
 const createQrIntentSchema = z.object({

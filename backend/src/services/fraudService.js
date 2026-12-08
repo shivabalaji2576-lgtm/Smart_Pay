@@ -15,17 +15,25 @@ const {
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateReference } = require('../utils/helpers');
+const { buildPhoneLookupCandidates } = require('../utils/phoneUtils');
 const { createAndDispatchNotification } = require('./notificationService');
 const { logAudit } = require('./auditService');
 
 async function evaluateRecipientRisk({ requesterUserId, recipientIdentifier }) {
-  const clean = String(recipientIdentifier || '').trim().toLowerCase();
+  const raw = String(recipientIdentifier || '').trim();
+  const clean = raw.toLowerCase();
   if (!clean) {
     throw new ApiError(400, 'Recipient identifier is required.', 'RECIPIENT_REQUIRED');
   }
 
+  const mobileCandidates = buildPhoneLookupCandidates(raw);
+
   const recipient = await User.findOne({
-    $or: [{ smartPayId: clean }, { upiStyleId: clean }, { mobile: recipientIdentifier.trim() }],
+    $or: [
+      { smartPayId: clean },
+      { upiStyleId: clean },
+      ...mobileCandidates.map((mobile) => ({ mobile })),
+    ],
   });
 
   const savedBeneficiary = await Beneficiary.findOne({
@@ -33,8 +41,8 @@ async function evaluateRecipientRisk({ requesterUserId, recipientIdentifier }) {
     $or: [
       ...(recipient ? [{ beneficiaryUserId: recipient._id }] : []),
       { smartPayId: clean },
-      { mobile: recipientIdentifier.trim() },
       { upiStyleId: clean },
+      ...mobileCandidates.map((mobile) => ({ mobile })),
     ],
   });
 
@@ -42,6 +50,7 @@ async function evaluateRecipientRisk({ requesterUserId, recipientIdentifier }) {
     new Set(
       [
         clean,
+        ...mobileCandidates.map((m) => m.toLowerCase()),
         recipient?.smartPayId,
         recipient?.mobile,
         recipient?.upiStyleId,
@@ -187,9 +196,21 @@ async function evaluateRecipientRisk({ requesterUserId, recipientIdentifier }) {
     });
   }
 
+  const hasMandatorySecurityRisk = Boolean(
+    mandatoryBlocked ||
+      riskLevel === RISK_LEVELS.HIGH_RISK ||
+      knownRisk ||
+      verifiedReportsCount > 0 ||
+      pendingReportsCount > 0 ||
+      recentVelocityCount >= 15 ||
+      recipient?.isHighRiskFlagged ||
+      (recipient && !recipient.isVerified)
+  );
+
   return {
     assessment,
     isUnknownRecipient: !savedBeneficiary,
+    hasMandatorySecurityRisk,
     recipient: recipient
       ? {
           id: recipient._id,

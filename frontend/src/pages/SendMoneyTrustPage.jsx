@@ -213,6 +213,11 @@ export default function SendMoneyTrustPage() {
           </div>
 
           <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700">
+            {intent.trustDecisionReason && (
+              <p className="mb-2 rounded-lg bg-amber-500/12 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                {intent.trustDecisionReason}
+              </p>
+            )}
             <p className="font-bold">
               Risk Score: {intent.riskScore}/100 ({String(intent.riskLevel || '').replace('_', ' ')})
             </p>

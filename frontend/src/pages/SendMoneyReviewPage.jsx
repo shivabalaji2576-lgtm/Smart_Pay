@@ -148,6 +148,24 @@ export default function SendMoneyReviewPage() {
             <span className="text-[var(--sp-muted)]">Payment Description</span>
             <span className="text-right font-medium">{intent.description || 'No description'}</span>
           </div>
+          {intent.deviceType && intent.deviceType !== 'LEGACY' && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--sp-muted)]">Contact Verification</span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  intent.deviceType === 'MOBILE' && intent.contactMatchVerified
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                {intent.deviceType === 'MOBILE' && intent.contactMatchVerified
+                  ? 'Mobile Contact Matched'
+                  : intent.deviceType === 'DESKTOP'
+                  ? 'Desktop — Trust Check Required'
+                  : 'Unverified Entry — Trust Check Required'}
+              </span>
+            </div>
+          )}
 
           <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-700">
             <div className="flex justify-between gap-2">

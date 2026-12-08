@@ -120,6 +120,8 @@ export default function SendMoneyConfirmPage() {
 
   const authStatusText = intent.requiresTrustVerification
     ? 'PIN Verified & Recipient Trust Reviewed'
+    : intent.deviceType === 'MOBILE' && intent.contactMatchVerified
+    ? 'PIN Verified (Phone Contact Matched)'
     : 'PIN Verified (Saved Trusted Recipient)';
 
   return (
@@ -210,7 +212,7 @@ export default function SendMoneyConfirmPage() {
             className="flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
-            <span>{confirming ? 'Processing Payment...' : `Pay ${formatINR(intent.amount)}`}</span>
+            <span>{confirming ? 'Processing Payment...' : `Confirm & Pay ${formatINR(intent.amount)}`}</span>
           </button>
         </div>
       </Card>

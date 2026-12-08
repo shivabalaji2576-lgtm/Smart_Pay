@@ -64,7 +64,16 @@ env.isCorsOriginAllowed = (origin) => {
   if (!origin) return true;
   if (env.corsOrigin.includes('*')) return true;
   const cleanOrigin = String(origin).trim().replace(/\/+$/, '');
-  return env.corsOrigin.includes(cleanOrigin);
+  if (env.corsOrigin.includes(cleanOrigin)) return true;
+  if (
+    env.nodeEnv === 'development' &&
+    /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|([a-z0-9-]+\.)+(lhr\.life|localhost\.run|trycloudflare\.com|pinggy\.link|loca\.lt|ngrok-free\.app|ngrok\.io))(:\d+)?$/i.test(
+      cleanOrigin
+    )
+  ) {
+    return true;
+  }
+  return false;
 };
 
 if (env.nodeEnv === 'production') {

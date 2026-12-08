@@ -2,10 +2,28 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
-import { ArrowRight, UserCheck, Download, AlertCircle, QrCode, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  UserCheck,
+  Download,
+  AlertCircle,
+  QrCode,
+  ShieldCheck,
+  Smartphone,
+  Monitor,
+  Contact,
+  Phone,
+  X,
+} from 'lucide-react';
 import api from '../services/api';
 import { Card, CheckoutStage } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
+import {
+  arePhoneNumbersEqual,
+  checkContactPickerSupport,
+  detectClientDevice,
+  pickMobilePhoneContact,
+} from '../utils/contactDetection';
 import { formatINR } from '../utils/format';
 
 /**
@@ -27,10 +45,26 @@ export default function SendMoneyPage() {
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [recipientIdentifier, setRecipientIdentifier] = useState(searchParams.get('to') || '');
   const [selectedBeneficiary, setSelectedBeneficiary] = useState(null);
+  const [deviceInfo] = useState(() => detectClientDevice());
+  const [contactPickerSupport, setContactPickerSupport] = useState({ supported: false, reason: 'CHECKING' });
+  const [selectedContact, setSelectedContact] = useState(null);
+  const [resolvedContactTarget, setResolvedContactTarget] = useState(null);
+  const [contactFeedback, setContactFeedback] = useState('');
+  const [pickingContact, setPickingContact] = useState(false);
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [description, setDescription] = useState(searchParams.get('note') || '');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    checkContactPickerSupport(deviceInfo.isMobile).then((res) => {
+      if (active) setContactPickerSupport(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [deviceInfo.isMobile]);
 
   useEffect(() => {
     if (searchParams.get('tab') === 'receive') {
@@ -67,6 +101,82 @@ export default function SendMoneyPage() {
     }
   }, [searchParams, editIntentId, navigate]);
 
+  async function lookupContactRecipient(phoneNumber) {
+    try {
+      const res = await api.get('/wallet/resolve-recipient', {
+        params: { identifier: phoneNumber },
+      });
+      setResolvedContactTarget(res.data?.data || null);
+    } catch {
+      setResolvedContactTarget(null);
+    }
+  }
+
+  async function handleChooseFromContacts() {
+    if (!deviceInfo.isMobile) return;
+    setFormError('');
+    setContactFeedback('');
+
+    if (!contactPickerSupport.supported) {
+      setSelectedContact(null);
+      setResolvedContactTarget(null);
+      const msg =
+        'Contact Picker is not supported in this mobile browser. Enter the phone number manually (Trust verification will be requested after PIN).';
+      setContactFeedback(msg);
+      toast(msg, { icon: 'ℹ️' });
+      return;
+    }
+
+    setPickingContact(true);
+    try {
+      const res = await pickMobilePhoneContact();
+      if (res.status === 'SELECTED') {
+        const contactObj = {
+          name: res.name,
+          rawPhone: res.rawPhone,
+          normalizedPhone: res.normalizedPhone,
+          allPhones: res.allPhones || [],
+        };
+        setSelectedContact(contactObj);
+        setSelectedBeneficiary(null);
+        setRecipientIdentifier(res.normalizedPhone);
+        await lookupContactRecipient(res.normalizedPhone);
+        toast.success(`Selected ${res.name} (${res.normalizedPhone})`);
+      } else if (res.status === 'PERMISSION_DENIED') {
+        setSelectedContact(null);
+        setResolvedContactTarget(null);
+        const msg =
+          'Phone contacts permission denied. Enter the recipient number manually (Trust verification will apply).';
+        setContactFeedback(msg);
+        toast.error(msg);
+      } else if (res.status === 'NO_USABLE_PHONE') {
+        setSelectedContact(null);
+        setResolvedContactTarget(null);
+        const msg =
+          'Selected contact has no usable phone number. Enter the phone number manually.';
+        setContactFeedback(msg);
+        toast.error(msg);
+      } else if (res.status === 'CANCELLED') {
+        // Keep current state intact if user dismissed picker
+      } else {
+        setSelectedContact(null);
+        setResolvedContactTarget(null);
+        const msg =
+          'Browser Contact Picker is unavailable here. Please enter the mobile number manually.';
+        setContactFeedback(msg);
+        toast.error(msg);
+      }
+    } finally {
+      setPickingContact(false);
+    }
+  }
+
+  const isSelectedContactMatch = Boolean(
+    deviceInfo.isMobile &&
+      selectedContact &&
+      arePhoneNumbersEqual(selectedContact.rawPhone, recipientIdentifier)
+  );
+
   async function handleContinue(e) {
     e.preventDefault();
     setFormError('');
@@ -87,20 +197,22 @@ export default function SendMoneyPage() {
       return;
     }
 
+    const intentPayload = {
+      recipientIdentifier: trimmedRecipient,
+      amount: numericAmount,
+      description: description.trim(),
+      deviceType: deviceInfo.deviceType,
+      selectedFromContacts: Boolean(deviceInfo.isMobile && selectedContact),
+      selectedContactPhone:
+        deviceInfo.isMobile && selectedContact ? selectedContact.rawPhone : null,
+      ...(qrToken ? { qrToken } : {}),
+    };
+
     setSubmitting(true);
     try {
       const res = editIntentId
-        ? await api.put(`/payments/intents/${encodeURIComponent(editIntentId)}`, {
-            recipientIdentifier: trimmedRecipient,
-            amount: numericAmount,
-            description: description.trim(),
-          })
-        : await api.post('/payments/intents', {
-            recipientIdentifier: trimmedRecipient,
-            amount: numericAmount,
-            description: description.trim(),
-            ...(qrToken ? { qrToken } : {}),
-          });
+        ? await api.put(`/payments/intents/${encodeURIComponent(editIntentId)}`, intentPayload)
+        : await api.post('/payments/intents', intentPayload);
 
       const intent = res.data.data.intent;
       navigate(`/send-money/review?intent=${encodeURIComponent(intent.id)}`);
@@ -135,10 +247,22 @@ export default function SendMoneyPage() {
       <PaymentProgressBar currentStep={1} />
 
       <Card variant="glass" className="mx-auto max-w-2xl space-y-5">
-        <div className="sp-glass-summary flex items-center justify-between rounded-2xl px-4 py-3">
-          <span className="text-xs font-semibold text-[var(--sp-muted)]">Available Balance</span>
+        <div className="sp-glass-summary flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sp-muted)]">
+            {deviceInfo.isMobile ? (
+              <>
+                <Smartphone className="h-3.5 w-3.5 text-emerald-500" />
+                Mobile Browser Mode
+              </>
+            ) : (
+              <>
+                <Monitor className="h-3.5 w-3.5 text-indigo-400" />
+                Desktop / Laptop Mode (Trust Check Active)
+              </>
+            )}
+          </span>
           <span className="text-xs font-bold text-[var(--sp-accent-ink)]">
-            ₹ ••••• (Revealed at Review)
+            Available Balance: ₹ ••••• (Shown at Review)
           </span>
         </div>
 
@@ -223,9 +347,23 @@ export default function SendMoneyPage() {
           )}
 
           <div>
-            <label className="mb-1 block text-xs font-semibold">
-              Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
-            </label>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-semibold">
+                Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
+              </label>
+              {deviceInfo.isMobile && (
+                <button
+                  type="button"
+                  disabled={pickingContact || submitting}
+                  onClick={handleChooseFromContacts}
+                  className="sp-glass-emerald-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition hover:brightness-105 disabled:opacity-50"
+                >
+                  <Contact className="h-3.5 w-3.5" />
+                  <span>{pickingContact ? 'Opening Contacts...' : 'Choose from Phone Contacts'}</span>
+                </button>
+              )}
+            </div>
+
             <input
               type="text"
               required
@@ -238,7 +376,100 @@ export default function SendMoneyPage() {
               placeholder="e.g. 9876501234, friend@okaxis, store@ybl, or priya3211@smartpay"
               className="sp-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
             />
-            <p className="mt-1.5 text-[11px] text-[var(--sp-muted)]">
+
+            {deviceInfo.isMobile && selectedContact && (
+              <div
+                className={`mt-2.5 space-y-1.5 rounded-xl border p-3 text-xs ${
+                  isSelectedContactMatch
+                    ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+                    : 'border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-bold">
+                      {isSelectedContactMatch ? (
+                        <>Contact Selected: {selectedContact.name}</>
+                      ) : (
+                        <>Number Modified (Differs from {selectedContact.name})</>
+                      )}
+                    </p>
+                    <p className="font-mono text-[11px] opacity-90">
+                      Phone: {selectedContact.rawPhone} (Normalized: {selectedContact.normalizedPhone})
+                    </p>
+                    {isSelectedContactMatch && resolvedContactTarget && (
+                      <p className="mt-0.5 text-[11px] font-semibold">
+                        Recipient Lookup: {resolvedContactTarget.displayName} (
+                        {resolvedContactTarget.isExternal
+                          ? 'Simulated External Mobile'
+                          : resolvedContactTarget.identifier}
+                        )
+                      </p>
+                    )}
+                    <p className="mt-0.5 text-[11px]">
+                      {isSelectedContactMatch
+                        ? 'Matches phone contact — Trust check can be skipped if security checks pass.'
+                        : 'Edited number does not match selected contact — Trust confirmation will appear after PIN.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Clear selected contact"
+                    onClick={() => {
+                      setSelectedContact(null);
+                      setResolvedContactTarget(null);
+                    }}
+                    className="rounded-lg p-1 opacity-75 hover:bg-black/10 hover:opacity-100"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {selectedContact.allPhones?.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {selectedContact.allPhones.map((ph) => (
+                      <button
+                        key={ph.normalized}
+                        type="button"
+                        onClick={() => {
+                          setSelectedContact((prev) => ({
+                            ...prev,
+                            rawPhone: ph.raw,
+                            normalizedPhone: ph.normalized,
+                          }));
+                          setRecipientIdentifier(ph.normalized);
+                          lookupContactRecipient(ph.normalized);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-white/60 px-2.5 py-0.5 text-[10px] font-bold text-slate-900 dark:bg-black/30 dark:text-white"
+                      >
+                        <Phone className="h-2.5 w-2.5" />
+                        {ph.raw}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {contactFeedback && (
+              <p className="mt-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                {contactFeedback}
+              </p>
+            )}
+
+            {deviceInfo.isMobile && !selectedContact && !contactFeedback && !contactPickerSupport.supported && (
+              <p className="mt-1.5 text-[11px] text-[var(--sp-muted)]">
+                Contact Picker is unavailable on this browser; manual numbers remain unverified until Trust review.
+              </p>
+            )}
+
+            {!deviceInfo.isMobile && (
+              <p className="mt-1.5 text-[11px] text-[var(--sp-muted)]">
+                Desktop / laptop transfers always show the Trust verification screen after PIN entry.
+              </p>
+            )}
+
+            <p className="mt-1 text-[11px] text-[var(--sp-muted)]">
               Supports both SmartPay customers and any external customer mobile/UPI handle (simulated clearing).
             </p>
           </div>
@@ -280,7 +511,7 @@ export default function SendMoneyPage() {
             style={{ background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 58%, #14B8A6 100%)' }}
             className="flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
           >
-            <span>{submitting ? 'Validating Details...' : 'Continue'}</span>
+            <span>{submitting ? 'Validating Details...' : 'Pay'}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </form>

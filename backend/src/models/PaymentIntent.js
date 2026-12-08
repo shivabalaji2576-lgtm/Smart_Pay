@@ -52,6 +52,18 @@ const paymentIntentSchema = new mongoose.Schema(
     qrToken: { type: String, trim: true, default: null },
     qrMetadata: { type: mongoose.Schema.Types.Mixed, default: null },
 
+    // Ephemeral checkout-session context for mobile contact-based recipient verification (no address book persisted)
+    deviceType: {
+      type: String,
+      enum: ['MOBILE', 'DESKTOP', 'LEGACY'],
+      default: 'LEGACY',
+    },
+    selectedFromContacts: { type: Boolean, default: false },
+    contactMatchVerified: { type: Boolean, default: false },
+    contactPhoneDigest: { type: String, default: null },
+    matchedTargetDigest: { type: String, default: null },
+    trustDecisionReason: { type: String, default: '' },
+
     workflowStatus: {
       type: String,
       enum: WORKFLOW_STATES,

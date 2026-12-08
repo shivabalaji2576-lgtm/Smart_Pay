@@ -425,6 +425,8 @@ export default function ScanPayPage() {
       rafRef.current = requestAnimationFrame(scanLoop);
     };
 
+    video.muted = true;
+    video.playsInline = true;
     video.srcObject = streamRef.current;
     const onLoaded = () => {
       video.play().catch(() => {});
@@ -451,8 +453,14 @@ export default function ScanPayPage() {
   async function startCamera(explicitDeviceId = '') {
     setCameraError('');
     if (!navigator.mediaDevices?.getUserMedia) {
-      const msg =
-        'Live camera preview requires HTTPS or localhost. On phone HTTP, tap "Camera Photo" next to Upload QR Image.';
+      const isHttpsNeeded =
+        typeof window !== 'undefined' &&
+        !window.isSecureContext &&
+        window.location.hostname !== 'localhost' &&
+        window.location.hostname !== '127.0.0.1';
+      const msg = isHttpsNeeded
+        ? 'Camera access is blocked by your phone browser on HTTP. Open the HTTPS SmartPay link (not http://192.168...) or tap "Camera Photo" next to Upload QR Image.'
+        : 'Camera API is unavailable in this browser. Tap "Camera Photo" or "Upload QR Image" below.';
       setCameraError(msg);
       toast.error(msg);
       return;
@@ -484,23 +492,31 @@ export default function ScanPayPage() {
       }
 
       const activeTrack = stream.getVideoTracks()[0];
-      const activeId = activeTrack?.getSettings?.().deviceId || explicitDeviceId;
+      const activeSettings = activeTrack?.getSettings?.() || {};
+      const activeId = activeSettings.deviceId || explicitDeviceId;
       if (activeId) setSelectedDeviceId(activeId);
 
-      // Enumerate all cameras now that permission is granted
+      // Enumerate all cameras now that permission is granted (never unnecessarily reopen if already rear camera)
       try {
         const refreshed = await navigator.mediaDevices.enumerateDevices();
         const cams = refreshed.filter((d) => d.kind === 'videoinput');
         setVideoDevices(cams);
-        if (!explicitDeviceId && cams.length > 1) {
+        const alreadyEnvironment =
+          activeSettings.facingMode === 'environment' ||
+          /back|rear|environment/i.test(activeTrack?.label || '');
+        if (!explicitDeviceId && !alreadyEnvironment && cams.length > 1) {
           const backCam = cams.find((c) => /back|rear|environment/i.test(c.label));
           if (backCam && backCam.deviceId && backCam.deviceId !== activeId) {
             stream.getTracks().forEach((t) => t.stop());
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: { deviceId: { exact: backCam.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
-              audio: false,
-            });
-            setSelectedDeviceId(backCam.deviceId);
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: { deviceId: { exact: backCam.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                audio: false,
+              });
+              setSelectedDeviceId(backCam.deviceId);
+            } catch {
+              stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            }
           }
         }
       } catch {

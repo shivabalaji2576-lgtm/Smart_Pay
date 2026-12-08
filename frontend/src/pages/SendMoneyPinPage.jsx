@@ -27,19 +27,28 @@ export default function SendMoneyPinPage() {
   const dispatch = useDispatch();
   const { user } = useSelector((s) => s.auth);
 
+  const expectedLength = user?.hasTransactionPin
+    ? user?.transactionPinLength === 4
+      ? 4
+      : 6
+    : 4;
+
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [showNewPin, setShowNewPin] = useState(false);
   const [creatingPin, setCreatingPin] = useState(false);
 
-  const [digits, setDigits] = useState(['', '', '', '']);
+  const [digits, setDigits] = useState(() => Array(expectedLength).fill(''));
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState('');
   const [shakeCount, setShakeCount] = useState(0);
   const [loadingIntent, setLoadingIntent] = useState(true);
   const [verifying, setVerifying] = useState(false);
 
-  const inputRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
+  const inputRefs = useRef([]);
+  useEffect(() => {
+    setDigits(Array(expectedLength).fill(''));
+  }, [expectedLength]);
   const pinValue = digits.join('');
 
   useEffect(() => {
@@ -82,21 +91,21 @@ export default function SendMoneyPinPage() {
       return;
     }
 
-    // Support pasting full 4-digit PIN
+    // Support pasting full PIN
     if (clean.length > 1) {
-      const filled = clean.slice(0, 4).split('');
-      const next = [filled[0] || '', filled[1] || '', filled[2] || '', filled[3] || ''];
+      const filled = clean.slice(0, expectedLength).split('');
+      const next = Array.from({ length: expectedLength }, (_, idx) => filled[idx] || '');
       setDigits(next);
-      const targetFocus = Math.min(3, filled.length - 1);
-      inputRefs[targetFocus]?.current?.focus();
+      const targetFocus = Math.min(expectedLength - 1, filled.length - 1);
+      inputRefs.current[targetFocus]?.focus();
       return;
     }
 
     const next = [...digits];
     next[index] = clean[0];
     setDigits(next);
-    if (index < 3) {
-      inputRefs[index + 1]?.current?.focus();
+    if (index < expectedLength - 1) {
+      inputRefs.current[index + 1]?.focus();
     }
   }
 
@@ -105,7 +114,7 @@ export default function SendMoneyPinPage() {
       const next = [...digits];
       next[index - 1] = '';
       setDigits(next);
-      inputRefs[index - 1]?.current?.focus();
+      inputRefs.current[index - 1]?.focus();
     }
   }
 
@@ -117,20 +126,20 @@ export default function SendMoneyPinPage() {
     const next = [...digits];
     next[nextEmpty] = digitStr;
     setDigits(next);
-    if (nextEmpty < 3) {
-      inputRefs[nextEmpty + 1]?.current?.focus();
+    if (nextEmpty < expectedLength - 1) {
+      inputRefs.current[nextEmpty + 1]?.focus();
     }
   }
 
   function handleKeypadBackspace() {
     if (verifying) return;
     setError('');
-    for (let i = 3; i >= 0; i -= 1) {
+    for (let i = expectedLength - 1; i >= 0; i -= 1) {
       if (digits[i]) {
         const next = [...digits];
         next[i] = '';
         setDigits(next);
-        inputRefs[i]?.current?.focus();
+        inputRefs.current[i]?.focus();
         break;
       }
     }
@@ -139,14 +148,14 @@ export default function SendMoneyPinPage() {
   function handleKeypadClear() {
     if (verifying) return;
     setError('');
-    setDigits(['', '', '', '']);
-    inputRefs[0]?.current?.focus();
+    setDigits(Array(expectedLength).fill(''));
+    inputRefs.current[0]?.focus();
   }
 
   async function handleCreatePin(e) {
     e.preventDefault();
     setError('');
-    if (!/^\d{4}$/.test(newPin)) {
+    if (!/^(?:\d{4}|\d{6})$/.test(newPin)) {
       setError('Enter a 4-digit numeric PIN.');
       return;
     }
@@ -163,7 +172,7 @@ export default function SendMoneyPinPage() {
       toast.success('SmartPay PIN created! Now enter your PIN to authorize payment.');
       setNewPin('');
       setConfirmPin('');
-      setDigits(['', '', '', '']);
+      setDigits(Array(newPin.length).fill(''));
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to create SmartPay PIN.');
       setShakeCount((c) => c + 1);
@@ -175,8 +184,8 @@ export default function SendMoneyPinPage() {
   async function handleVerifyPin(e) {
     e.preventDefault();
     setError('');
-    if (!/^\d{4}$/.test(pinValue)) {
-      setError('Enter all 4 digits of your SmartPay transaction PIN.');
+    if (pinValue.length !== expectedLength || !/^\d+$/.test(pinValue)) {
+      setError(`Enter all ${expectedLength} digits of your SmartPay transaction PIN.`);
       setShakeCount((c) => c + 1);
       return;
     }
@@ -199,8 +208,8 @@ export default function SendMoneyPinPage() {
       const msg = err.response?.data?.message || 'Unable to verify SmartPay transaction PIN.';
       setError(msg);
       setShakeCount((c) => c + 1);
-      setDigits(['', '', '', '']);
-      inputRefs[0]?.current?.focus();
+      setDigits(Array(expectedLength).fill(''));
+      inputRefs.current[0]?.focus();
     } finally {
       setVerifying(false);
     }
@@ -236,7 +245,7 @@ export default function SendMoneyPinPage() {
             <p className="mt-1.5 text-xs text-[var(--sp-muted)]">
               {!user?.hasTransactionPin
                 ? 'Create your personal 4-digit simulated SmartPay PIN before authorizing payments.'
-                : 'Enter your 4-digit SmartPay transaction PIN to continue.'}
+                : `Enter your ${expectedLength}-digit SmartPay transaction PIN to continue.`}
             </p>
           </div>
 
@@ -333,21 +342,25 @@ export default function SendMoneyPinPage() {
             <form onSubmit={handleVerifyPin} className="space-y-5">
               {/* 4 Separate PIN Boxes + Show/Hide Toggle */}
               <div className="space-y-3">
-                <div className="flex items-center justify-center gap-3">
-                  {[0, 1, 2, 3].map((idx) => (
+                <div className="flex items-center justify-center gap-2.5">
+                  {Array.from({ length: expectedLength }).map((_, idx) => (
                     <input
                       key={idx}
-                      ref={inputRefs[idx]}
+                      ref={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
                       type={showPin ? 'text' : 'password'}
                       inputMode="numeric"
                       autoComplete="off"
-                      maxLength={4}
+                      maxLength={expectedLength}
                       autoFocus={idx === 0}
-                      value={digits[idx]}
+                      value={digits[idx] || ''}
                       onChange={(e) => handleBoxChange(idx, e.target.value)}
                       onKeyDown={(e) => handleBoxKeyDown(idx, e)}
                       aria-label={`SmartPay PIN digit ${idx + 1}`}
-                      className="sp-input h-14 w-13 rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-xl font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)]"
+                      className={`sp-input h-13 ${
+                        expectedLength === 6 ? 'w-11' : 'w-13'
+                      } rounded-2xl border-2 border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-center text-xl font-extrabold text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)] focus:bg-[var(--sp-surface)]`}
                     />
                   ))}
                 </div>
@@ -422,7 +435,7 @@ export default function SendMoneyPinPage() {
                 </button>
                 <MotionButton
                   type="submit"
-                  disabled={verifying || pinValue.length !== 4}
+                  disabled={verifying || pinValue.length !== expectedLength}
                   className="flex-1 rounded-xl py-2.5 text-sm font-bold disabled:opacity-50"
                 >
                   {verifying ? 'Verifying PIN...' : 'Verify PIN'}
