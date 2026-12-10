@@ -530,6 +530,8 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
       });
     expect(stopSubRes.status).toBe(201);
     const stopSubId = stopSubRes.body.data.subscription._id;
+    expect(stopSubRes.body.data.subscription.status).toBe('ACTIVE');
+    expect(stopSubRes.body.data.subscription.mandateStatus).toBe('REVOKED');
     expect(stopSubRes.body.data.subscription.postValidityAction).toBe('STOP_AFTER_VALIDITY');
 
     const dueStopRun = await request(app)
@@ -594,6 +596,55 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
     expect(resumeRes.status).toBe(200);
     expect(resumeRes.body.data.subscription.status).toBe('ACTIVE');
     expect(resumeRes.body.data.subscription.postValidityAction).toBe('CONTINUE_AUTOPAY');
+
+    // 8. Cancelling AutoPay during paid validity keeps subscription ACTIVE until validity ends, then stops automatically
+    const activeFutureSubRes = await request(app)
+      .post('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        planCode: 'CLOUDVAULT_2TB',
+        billingFrequency: 'MONTHLY',
+        postValidityAction: 'CONTINUE_AUTOPAY',
+        nextRenewalDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+        transactionPin: '1234',
+      });
+    expect(activeFutureSubRes.status).toBe(201);
+    const futureSubId = activeFutureSubRes.body.data.subscription._id;
+
+    const cancelAutoPayFutureRes = await request(app)
+      .post(`/api/subscriptions/${futureSubId}/post-validity`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ postValidityAction: 'STOP_AFTER_VALIDITY' });
+    expect(cancelAutoPayFutureRes.status).toBe(200);
+    expect(cancelAutoPayFutureRes.body.data.subscription.status).toBe('ACTIVE');
+    expect(cancelAutoPayFutureRes.body.data.subscription.mandateStatus).toBe('REVOKED');
+    expect(cancelAutoPayFutureRes.body.data.subscription.postValidityAction).toBe('STOP_AFTER_VALIDITY');
+
+    const listBeforeEndRes = await request(app)
+      .get('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(listBeforeEndRes.status).toBe(200);
+    const futureSubBeforeEnd = listBeforeEndRes.body.data.subscriptions.find(
+      (s) => String(s._id) === String(futureSubId)
+    );
+    expect(futureSubBeforeEnd.status).toBe('ACTIVE');
+    expect(futureSubBeforeEnd.mandateStatus).toBe('REVOKED');
+
+    const { Subscription } = require('../src/models/Subscription');
+    await Subscription.findByIdAndUpdate(futureSubId, {
+      nextRenewalDate: new Date(Date.now() - 60000),
+    });
+    const listAfterEndRes = await request(app)
+      .get('/api/subscriptions')
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(listAfterEndRes.status).toBe(200);
+    const futureSubAfterEnd = listAfterEndRes.body.data.subscriptions.find(
+      (s) => String(s._id) === String(futureSubId)
+    );
+    expect(futureSubAfterEnd.status).toBe('CANCELLED');
+    expect(futureSubAfterEnd.mandateStatus).toBe('REVOKED');
+
+    await request(app).delete(`/api/subscriptions/${futureSubId}`).set('Authorization', `Bearer ${aaravToken}`);
 
     // Delete AutoPay mandate cleanly
     const delRes = await request(app)

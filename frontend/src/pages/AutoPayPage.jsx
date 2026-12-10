@@ -72,9 +72,10 @@ const POST_VALIDITY_CHOICES = [
   },
   {
     code: 'STOP_AFTER_VALIDITY',
-    title: 'Stop immediately after my validity completes',
-    description: 'Cancel and revoke AutoPay automatically as soon as current validity finishes.',
-    shortLabel: 'Stop After Validity',
+    title: 'Cancel AutoPay (stop when validity ends)',
+    description:
+      'Cancel AutoPay now (₹0 future charges). Your plan stays ACTIVE and working until current validity ends, then stops automatically.',
+    shortLabel: 'Ends After Validity',
   },
 ];
 
@@ -404,7 +405,7 @@ export default function AutoPayPage() {
           ? 'AutoPay continues after this validity'
           : chosenAction === 'PAUSE_AUTOPAY'
           ? 'AutoPay will pause after this validity'
-          : 'AutoPay will stop immediately after validity completes',
+          : 'AutoPay cancelled — plan stays active until validity ends, then stops',
       confirmLabel: `Verify PIN & Pay ${formatINR(sub.amount)}`,
       onConfirmPin: async (pin) => {
         const body =
@@ -558,7 +559,7 @@ export default function AutoPayPage() {
           <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3 text-xs">
             <p className="font-bold text-[var(--sp-text)]">4. Edit, Pause or Cancel</p>
             <p className="mt-0.5 text-[11px] text-[var(--sp-muted)]">
-              Update instructions, pause your payment mandate immediately, or revoke anytime.
+              Cancel AutoPay anytime — your paid plan stays ACTIVE and working until validity ends.
             </p>
           </div>
         </div>
@@ -586,9 +587,9 @@ export default function AutoPayPage() {
               const isPausedState =
                 ['PAUSED', 'PAUSE_PENDING'].includes(sub.status) ||
                 (sub.status === 'ACTIVE' && validityChoice === 'PAUSE_AUTOPAY');
-              const isCancelOrStopState =
-                ['CANCELLED', 'CANCEL_PENDING'].includes(sub.status) ||
-                (sub.status === 'ACTIVE' && validityChoice === 'STOP_AFTER_VALIDITY');
+              const isAutoPayCancelledActive =
+                sub.status === 'ACTIVE' && validityChoice === 'STOP_AFTER_VALIDITY';
+              const isCancelledExpired = ['CANCELLED', 'CANCEL_PENDING'].includes(sub.status);
               const isActiveContinuingAutoPay =
                 sub.status === 'ACTIVE' && validityChoice === 'CONTINUE_AUTOPAY';
               return (
@@ -602,9 +603,24 @@ export default function AutoPayPage() {
                       <p className="text-xs text-[var(--sp-muted)]">{sub.serviceProvider}</p>
                     </div>
                     <div className="flex flex-col items-end gap-1">
-                      <Badge status={sub.status}>{sub.status}</Badge>
-                      <span className="text-[10px] font-semibold text-[var(--sp-muted)]">
-                        Mandate: {sub.mandateStatus}
+                      <Badge
+                        status={sub.status}
+                        tone={isAutoPayCancelledActive ? 'success' : undefined}
+                      >
+                        {sub.status === 'CANCELLED' ? 'STOPPED (VALIDITY ENDED)' : sub.status}
+                      </Badge>
+                      <span
+                        className={`text-right text-[10px] font-semibold ${
+                          isAutoPayCancelledActive
+                            ? 'text-[var(--sp-warning-ink)]'
+                            : 'text-[var(--sp-muted)]'
+                        }`}
+                      >
+                        {isAutoPayCancelledActive
+                          ? `AutoPay: CANCELLED (Works until ${formatDate(sub.nextRenewalDate)})`
+                          : sub.status === 'CANCELLED'
+                          ? 'Mandate: REVOKED • Stopped'
+                          : `Mandate: ${sub.mandateStatus}`}
                       </span>
                       {sub.awaitingManualApproval && (
                         <Badge tone="warning">Approval Needed</Badge>
@@ -624,7 +640,13 @@ export default function AutoPayPage() {
                     </div>
                     <div>
                       <p className="text-[11px] text-[var(--sp-muted)]">
-                        {isPausedState && sub.pausedUntil ? 'Paused Until' : 'Validity Ends'}
+                        {isPausedState && sub.pausedUntil
+                          ? 'Paused Until'
+                          : sub.status === 'CANCELLED'
+                          ? 'Validity Ended'
+                          : isAutoPayCancelledActive
+                          ? 'Active Until'
+                          : 'Validity Ends'}
                       </p>
                       <p className="font-bold text-[var(--sp-text)]">
                         {formatDate(isPausedState && sub.pausedUntil ? sub.pausedUntil : sub.nextRenewalDate)}
@@ -698,12 +720,44 @@ export default function AutoPayPage() {
 
                   {/* Context-Specific Question Banner Based on Current Choice/State */}
                   <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] p-3 text-xs space-y-2.5">
-                    {isCancelOrStopState && (
+                    {isAutoPayCancelledActive && (
+                      <>
+                        <p className="font-bold text-[var(--sp-primary-ink)]">
+                          AutoPay Cancelled — Subscription stays ACTIVE &amp; working until{' '}
+                          {formatDate(sub.nextRenewalDate)}. It will stop when validity ends.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                sub._id,
+                                'renew',
+                                `${sub.name} AutoPay reactivated!`,
+                                { postValidityAction: 'CONTINUE_AUTOPAY' }
+                              )
+                            }
+                            className="flex items-center gap-1 rounded-xl sp-btn-primary bg-[var(--sp-primary)] px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Want to Renew? (Reactivate AutoPay)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => runDeleteSubscription(sub)}
+                            className="flex items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:border-red-900 dark:bg-red-950/40"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </>
+                    )}
+
+                    {isCancelledExpired && (
                       <>
                         <p className="font-bold text-[var(--sp-error-ink)]">
                           {sub.status === 'CANCELLED'
-                            ? 'Cancelled — Do you want to renew this subscription?'
-                            : `Stopping after validity (${formatDate(sub.nextRenewalDate)}) — Do you want to renew?`}
+                            ? 'Validity ended — Subscription stopped and AutoPay is cancelled. Want to renew?'
+                            : 'Cancellation requested — Stopping on provider confirmation. Want to renew?'}
                         </p>
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -776,13 +830,23 @@ export default function AutoPayPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              runAction(
+                            onClick={() => {
+                              const hasRemainingValidity =
+                                sub.nextRenewalDate && new Date(sub.nextRenewalDate) > new Date();
+                              if (sub.status === 'ACTIVE' || hasRemainingValidity) {
+                                return runAction(
+                                  sub._id,
+                                  'post-validity',
+                                  `AutoPay cancelled — ${sub.name} stays active until ${formatDate(sub.nextRenewalDate)}, then stops when validity ends`,
+                                  { postValidityAction: 'STOP_AFTER_VALIDITY' }
+                                );
+                              }
+                              return runAction(
                                 sub._id,
                                 'cancel',
                                 'Cancellation requested and payment mandate revoked'
-                              )
-                            }
+                              );
+                            }}
                             className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
                           >
                             <XCircle className="h-3.5 w-3.5" /> Cancel AutoPay
@@ -805,7 +869,7 @@ export default function AutoPayPage() {
                     {isActiveContinuingAutoPay && (
                       <>
                         <p className="font-bold text-[var(--sp-primary-ink)]">
-                          AutoPay Active • After validity ({formatDate(sub.nextRenewalDate)}): Continue, Pause, or Delete / Stop?
+                          AutoPay Active • After validity ({formatDate(sub.nextRenewalDate)}): Continue, Pause, or Cancel AutoPay?
                         </p>
                         <div className="flex flex-wrap gap-2">
                           <button
@@ -830,13 +894,13 @@ export default function AutoPayPage() {
                               runAction(
                                 sub._id,
                                 'post-validity',
-                                'AutoPay will stop immediately after current validity completes',
+                                `AutoPay cancelled — ${sub.name} stays active until ${formatDate(sub.nextRenewalDate)}, then stops when validity ends`,
                                 { postValidityAction: 'STOP_AFTER_VALIDITY' }
                               )
                             }
                             className="flex items-center gap-1 rounded-xl bg-red-50 px-3 py-1.5 text-xs font-bold text-[var(--sp-error-ink)] dark:bg-red-950/50"
                           >
-                            <XCircle className="h-3.5 w-3.5" /> Stop After Validity
+                            <XCircle className="h-3.5 w-3.5" /> Cancel AutoPay
                           </button>
                           <button
                             type="button"
@@ -1051,11 +1115,16 @@ export default function AutoPayPage() {
         <Card>
           <h2 className="mb-3 text-sm font-bold">Upcoming Renewals</h2>
           <div className="space-y-2">
-            {subscriptions.filter((s) => s.status === 'ACTIVE').length === 0 ? (
+            {subscriptions.filter(
+              (s) => s.status === 'ACTIVE' && (!s.postValidityAction || s.postValidityAction === 'CONTINUE_AUTOPAY')
+            ).length === 0 ? (
               <p className="text-xs text-[var(--sp-muted)]">No active upcoming renewals.</p>
             ) : (
               subscriptions
-                .filter((s) => s.status === 'ACTIVE')
+                .filter(
+                  (s) =>
+                    s.status === 'ACTIVE' && (!s.postValidityAction || s.postValidityAction === 'CONTINUE_AUTOPAY')
+                )
                 .map((s) => (
                   <div
                     key={s._id}
@@ -1554,14 +1623,14 @@ export default function AutoPayPage() {
                   runAction(
                     postRenewalSub._id,
                     'post-validity',
-                    'AutoPay scheduled to stop immediately after current validity completes',
+                    `AutoPay cancelled — ${postRenewalSub.name} stays active until ${formatDate(postRenewalSub.nextRenewalDate)}, then stops when validity ends`,
                     { postValidityAction: 'STOP_AFTER_VALIDITY' }
                   )
                 }
                 className="flex w-full items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs font-bold text-[var(--sp-error-ink)]"
               >
-                <span>Cancel / Stop After Validity</span>
-                <span className="text-right font-semibold">Stop when current validity ends</span>
+                <span>Cancel AutoPay</span>
+                <span className="text-right font-semibold">Active until validity ends, then stops</span>
               </button>
               <button
                 type="button"
