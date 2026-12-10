@@ -118,28 +118,14 @@ export async function checkContactPickerSupport(isMobile, env = typeof navigator
   }
 }
 
-/**
- * Invokes browser Contact Picker API strictly for single contact selection (name & tel only).
- * Never accesses or uploads an entire address book.
- */
-export async function pickMobilePhoneContact(env = typeof navigator !== 'undefined' ? navigator : null) {
-  if (!env || !('contacts' in env) || typeof env.contacts?.select !== 'function') {
-    return { status: 'UNSUPPORTED' };
-  }
-
-  try {
-    const selected = await env.contacts.select(['name', 'tel'], { multiple: false });
-    if (!Array.isArray(selected) || selected.length === 0) {
-      return { status: 'CANCELLED' };
-    }
-
-    const contact = selected[0] || {};
+function parseSelectedNavigatorContacts(selected = []) {
+  const parsed = [];
+  for (const contact of selected) {
     const contactName =
-      Array.isArray(contact.name) && contact.name[0]
+      Array.isArray(contact?.name) && contact.name[0]
         ? String(contact.name[0]).trim()
         : 'Selected Contact';
-
-    const rawTels = Array.isArray(contact.tel) ? contact.tel : [];
+    const rawTels = Array.isArray(contact?.tel) ? contact.tel : [];
     const usablePhones = rawTels
       .map((raw) => ({
         raw: String(raw || '').trim(),
@@ -147,16 +133,63 @@ export async function pickMobilePhoneContact(env = typeof navigator !== 'undefin
       }))
       .filter((item) => Boolean(item.normalized));
 
-    if (usablePhones.length === 0) {
-      return { status: 'NO_USABLE_PHONE', name: contactName };
+    if (usablePhones.length > 0) {
+      parsed.push({
+        name: contactName,
+        rawPhone: usablePhones[0].raw,
+        normalizedPhone: usablePhones[0].normalized,
+        allPhones: usablePhones,
+        source: 'contact-picker',
+      });
+    }
+  }
+  return parsed;
+}
+
+/**
+ * Invokes browser Contact Picker API (single or multi/Select-All via { multiple: true }).
+ * Strictly keeps contact data client-side and only requests name & tel.
+ */
+export async function pickMobilePhoneContact(
+  env = typeof navigator !== 'undefined' ? navigator : null,
+  options = {}
+) {
+  if (!env || !('contacts' in env) || typeof env.contacts?.select !== 'function') {
+    return { status: 'UNSUPPORTED' };
+  }
+
+  const multiple = Boolean(options?.multiple);
+
+  try {
+    const selected = await env.contacts.select(['name', 'tel'], { multiple });
+    if (!Array.isArray(selected) || selected.length === 0) {
+      return { status: 'CANCELLED' };
     }
 
+    const parsed = parseSelectedNavigatorContacts(selected);
+    if (parsed.length === 0) {
+      const firstRawName =
+        Array.isArray(selected[0]?.name) && selected[0].name[0]
+          ? String(selected[0].name[0]).trim()
+          : 'Selected Contact';
+      return { status: 'NO_USABLE_PHONE', name: firstRawName };
+    }
+
+    if (multiple && parsed.length > 1) {
+      return {
+        status: 'MULTI_SELECTED',
+        contacts: parsed,
+      };
+    }
+
+    const first = parsed[0];
     return {
       status: 'SELECTED',
-      name: contactName,
-      rawPhone: usablePhones[0].raw,
-      normalizedPhone: usablePhones[0].normalized,
-      allPhones: usablePhones,
+      name: first.name,
+      rawPhone: first.rawPhone,
+      normalizedPhone: first.normalizedPhone,
+      allPhones: first.allPhones,
+      contacts: parsed,
     };
   } catch (err) {
     if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
@@ -169,58 +202,12 @@ export async function pickMobilePhoneContact(env = typeof navigator !== 'undefin
   }
 }
 
-/**
- * Prompts mobile user via Web Contact Picker API to share multiple phone contacts
- * strictly on the client device for real-time number-entry lookup (never uploaded).
- */
 export async function syncMobilePhoneContacts(env = typeof navigator !== 'undefined' ? navigator : null) {
-  if (!env || !('contacts' in env) || typeof env.contacts?.select !== 'function') {
-    return { status: 'UNSUPPORTED', contacts: [] };
+  const res = await pickMobilePhoneContact(env, { multiple: true });
+  if (res.status === 'SELECTED' || res.status === 'MULTI_SELECTED') {
+    return { status: 'SYNCED', contacts: res.contacts || [] };
   }
-
-  try {
-    const selected = await env.contacts.select(['name', 'tel'], { multiple: true });
-    if (!Array.isArray(selected) || selected.length === 0) {
-      return { status: 'CANCELLED', contacts: [] };
-    }
-
-    const parsed = [];
-    for (const contact of selected) {
-      const contactName =
-        Array.isArray(contact?.name) && contact.name[0]
-          ? String(contact.name[0]).trim()
-          : 'Phone Contact';
-      const rawTels = Array.isArray(contact?.tel) ? contact.tel : [];
-      const usablePhones = rawTels
-        .map((raw) => ({
-          raw: String(raw || '').trim(),
-          normalized: normalizePhoneNumber(raw),
-        }))
-        .filter((item) => Boolean(item.normalized));
-
-      if (usablePhones.length > 0) {
-        parsed.push({
-          name: contactName,
-          rawPhone: usablePhones[0].raw,
-          normalizedPhone: usablePhones[0].normalized,
-          allPhones: usablePhones,
-        });
-      }
-    }
-
-    return {
-      status: parsed.length > 0 ? 'SYNCED' : 'NO_USABLE_PHONE',
-      contacts: parsed,
-    };
-  } catch (err) {
-    if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
-      return { status: 'PERMISSION_DENIED', contacts: [] };
-    }
-    if (err?.name === 'InvalidStateError') {
-      return { status: 'BUSY', contacts: [] };
-    }
-    return { status: 'UNAVAILABLE', contacts: [], error: err?.message || '' };
-  }
+  return { status: res.status, contacts: [], error: res.error };
 }
 
 function getSyncedContactsStorageKey(userId) {
@@ -238,113 +225,6 @@ export function loadSyncedDeviceContacts(userId) {
   }
 }
 
-function decodeQuotedPrintableUtf8(str) {
-  const cleaned = String(str || '').replace(/=\r?\n/g, '');
-  const bytes = [];
-  for (let i = 0; i < cleaned.length; i++) {
-    if (cleaned[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(cleaned.slice(i + 1, i + 3))) {
-      bytes.push(parseInt(cleaned.slice(i + 1, i + 3), 16));
-      i += 2;
-    } else {
-      const code = cleaned.charCodeAt(i);
-      bytes.push(code & 0xff);
-    }
-  }
-  try {
-    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
-  } catch {
-    return cleaned;
-  }
-}
-
-function unescapeVCardValue(val) {
-  return String(val || '')
-    .replace(/\\n/gi, ' ')
-    .replace(/\\([,;\\:])/g, '$1')
-    .trim();
-}
-
-function parseVCardStructuredName(rawN) {
-  const parts = String(rawN || '').split(';').map((p) => unescapeVCardValue(p));
-  const [last = '', first = '', middle = '', prefix = '', suffix = ''] = parts;
-  return [prefix, first, middle, last, suffix].filter(Boolean).join(' ').trim();
-}
-
-/**
- * Parses a standard .vcf (vCard 2.1 / 3.0 / 4.0) contact export locally on-device
- * so mobile users can import ALL phone contacts in a single file without tapping
- * individual checkboxes inside the browser Contact Picker.
- */
-export function parseVCardContacts(vcfText) {
-  const text = String(vcfText || '');
-  if (!text.trim()) {
-    return { contacts: [], totalCards: 0 };
-  }
-
-  // Handle quoted-printable soft breaks first, then RFC 2425 line folding
-  const unfolded = text
-    .replace(/=\r?\n(?=[^\r\n]*)/g, (match, offset, full) => {
-      const lineStart = full.lastIndexOf('\n', offset - 1) + 1;
-      const lineHead = full.slice(lineStart, offset);
-      return /QUOTED-PRINTABLE/i.test(lineHead) ? '' : match;
-    })
-    .replace(/\r?\n[ \t]/g, '');
-
-  const cardMatches = unfolded.match(/BEGIN:VCARD[\s\S]*?END:VCARD/gi) || [];
-  const contacts = [];
-
-  for (const card of cardMatches) {
-    const lines = card.split(/\r?\n/);
-    let fnName = '';
-    let nName = '';
-    let orgName = '';
-    const phoneMap = new Map();
-
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      const colonIdx = line.indexOf(':');
-      if (colonIdx === -1) continue;
-
-      const leftPart = line.slice(0, colonIdx);
-      const rawValue = line.slice(colonIdx + 1);
-      const propAndParams = leftPart.split(';');
-      const propName = propAndParams[0].replace(/^[^.]+\./, '').toUpperCase();
-      const paramsUpper = propAndParams.slice(1).join(';').toUpperCase();
-      const value = paramsUpper.includes('QUOTED-PRINTABLE')
-        ? decodeQuotedPrintableUtf8(rawValue)
-        : rawValue;
-
-      if (propName === 'FN' && !fnName) {
-        fnName = unescapeVCardValue(value);
-      } else if (propName === 'N' && !nName) {
-        nName = parseVCardStructuredName(value);
-      } else if (propName === 'ORG' && !orgName) {
-        orgName = unescapeVCardValue(value.replace(/;/g, ' '));
-      } else if (propName === 'TEL') {
-        const cleanedRaw = unescapeVCardValue(value).replace(/^tel:/i, '').trim();
-        const normalized = normalizePhoneNumber(cleanedRaw);
-        if (normalized && !phoneMap.has(normalized)) {
-          phoneMap.set(normalized, { raw: cleanedRaw, normalized });
-        }
-      }
-    }
-
-    const phones = Array.from(phoneMap.values());
-    if (phones.length === 0) continue;
-
-    contacts.push({
-      name: fnName || nName || orgName || 'Phone Contact',
-      rawPhone: phones[0].raw,
-      normalizedPhone: phones[0].normalized,
-      allPhones: phones,
-      source: 'vcf-import',
-    });
-  }
-
-  return { contacts, totalCards: cardMatches.length };
-}
-
 export function mergeAndSaveSyncedDeviceContacts(userId, incomingContacts = []) {
   const existing = loadSyncedDeviceContacts(userId);
   const byPhone = new Map();
@@ -355,7 +235,7 @@ export function mergeAndSaveSyncedDeviceContacts(userId, incomingContacts = []) 
     const resolvedSource =
       item.source === 'contact-picker' || prev?.source === 'contact-picker'
         ? 'contact-picker'
-        : item.source || prev?.source || 'vcf-import';
+        : item.source || prev?.source || 'contact-picker';
     byPhone.set(item.normalizedPhone, {
       name: item.name || prev?.name || 'Phone Contact',
       rawPhone: item.rawPhone || prev?.rawPhone || item.normalizedPhone,

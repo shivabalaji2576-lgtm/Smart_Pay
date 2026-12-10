@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
@@ -16,8 +17,7 @@ import {
   X,
   CheckCircle2,
   UserPlus,
-  Upload,
-  HelpCircle,
+  Search,
 } from 'lucide-react';
 import api from '../services/api';
 import { Card, CheckoutStage } from '../components/common/UI';
@@ -31,7 +31,6 @@ import {
   isPartialPhoneNumberInput,
   loadSyncedDeviceContacts,
   mergeAndSaveSyncedDeviceContacts,
-  parseVCardContacts,
   pickMobilePhoneContact,
 } from '../utils/contactDetection';
 import { formatINR } from '../utils/format';
@@ -67,9 +66,8 @@ export default function SendMoneyPage() {
   const [typedResolvedTarget, setTypedResolvedTarget] = useState(null);
   const [contactFeedback, setContactFeedback] = useState('');
   const [pickingContact, setPickingContact] = useState(false);
-  const [importingVcf, setImportingVcf] = useState(false);
-  const [showSyncAllGuide, setShowSyncAllGuide] = useState(false);
-  const vcfInputRef = useRef(null);
+  const [showSyncedPickerModal, setShowSyncedPickerModal] = useState(false);
+  const [syncedSearchQuery, setSyncedSearchQuery] = useState('');
   const [showSaveContactForm, setShowSaveContactForm] = useState(false);
   const [newContactName, setNewContactName] = useState('');
   const [savingContact, setSavingContact] = useState(false);
@@ -158,7 +156,9 @@ export default function SendMoneyPage() {
 
     setPickingContact(true);
     try {
-      const res = await pickMobilePhoneContact();
+      // Request multiple: true so Android Chrome's native Contact Picker displays "Select All"
+      // right inside Choose Contact instead of requiring a separate Sync button or file upload.
+      const res = await pickMobilePhoneContact(undefined, { multiple: true });
       if (res.status === 'SELECTED') {
         const contactObj = {
           name: res.name,
@@ -175,6 +175,16 @@ export default function SendMoneyPage() {
         }
         await lookupContactRecipient(res.normalizedPhone);
         toast.success(`Selected ${res.name} (${res.normalizedPhone})`);
+      } else if (res.status === 'MULTI_SELECTED') {
+        const merged = userId
+          ? mergeAndSaveSyncedDeviceContacts(userId, res.contacts)
+          : res.contacts;
+        setSyncedContacts(merged);
+        setSyncedSearchQuery('');
+        setShowSyncedPickerModal(true);
+        toast.success(
+          `Synced ${res.contacts.length} contact(s)! Tap a recipient or close to enter a number.`
+        );
       } else if (res.status === 'PERMISSION_DENIED') {
         setSelectedContact(null);
         setResolvedContactTarget(null);
@@ -284,33 +294,13 @@ export default function SendMoneyPage() {
     setNewContactName('');
   }, [liveContactCheck.normalizedPhone]);
 
-  async function handleImportVcfContacts(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setContactFeedback('');
-    setImportingVcf(true);
-    try {
-      const text = await file.text();
-      const { contacts, totalCards } = parseVCardContacts(text);
-      if (contacts.length === 0) {
-        toast.error(
-          totalCards === 0
-            ? 'No valid contacts found in that .vcf file. Export contacts as .vcf from your Contacts app.'
-            : 'No phone numbers found inside that .vcf file.'
-        );
-        return;
-      }
-      const merged = mergeAndSaveSyncedDeviceContacts(userId, contacts);
-      setSyncedContacts(merged);
-      setShowSyncAllGuide(false);
-      toast.success(`Synced all ${contacts.length} contact(s) locally from ${file.name}!`);
-    } catch {
-      toast.error('Unable to read the selected .vcf file.');
-    } finally {
-      setImportingVcf(false);
-    }
+  async function handleSelectFromSyncedList(contactObj) {
+    setSelectedContact(contactObj);
+    setSelectedBeneficiary(null);
+    setRecipientIdentifier(contactObj.normalizedPhone);
+    setShowSyncedPickerModal(false);
+    setFormError('');
+    await lookupContactRecipient(contactObj.normalizedPhone);
   }
 
   async function handleQuickSaveContact(e) {
@@ -532,8 +522,8 @@ export default function SendMoneyPage() {
               <label className="block text-xs font-semibold">
                 Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
               </label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {deviceInfo.isMobile && (
+              {deviceInfo.isMobile && (
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={pickingContact || submitting}
@@ -543,49 +533,22 @@ export default function SendMoneyPage() {
                     <Contact className="h-3.5 w-3.5" />
                     <span>{pickingContact ? 'Opening...' : 'Choose Contact'}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={importingVcf || submitting}
-                  onClick={() => vcfInputRef.current?.click()}
-                  className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)] disabled:opacity-50"
-                  title="Import all contacts at once from a phone .vcf export file"
-                >
-                  <Upload className="h-3 w-3" />
-                  <span>
-                    {importingVcf
-                      ? 'Importing...'
-                      : syncedContacts.length > 0
-                      ? `All Synced (${syncedContacts.length})`
-                      : 'Sync All (.vcf)'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowSyncAllGuide((v) => !v)}
-                  aria-label="How Sync All works"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-[var(--sp-muted)] hover:text-[var(--sp-text)]"
-                >
-                  <HelpCircle className="h-3.5 w-3.5" />
-                </button>
-                <input
-                  ref={vcfInputRef}
-                  type="file"
-                  accept=".vcf,.vcard,text/vcard,text/x-vcard"
-                  onChange={handleImportVcfContacts}
-                  className="hidden"
-                />
-              </div>
+                  {syncedContacts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSyncedSearchQuery('');
+                        setShowSyncedPickerModal(true);
+                      }}
+                      className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)]"
+                    >
+                      <UserCheck className="h-3 w-3 text-emerald-500" />
+                      <span>Contacts ({syncedContacts.length})</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-
-            {showSyncAllGuide && (
-              <div className="mb-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] text-[var(--sp-muted)]">
-                <p className="font-semibold text-[var(--sp-text)]">How to sync all contacts at once (without picking one by one)</p>
-                <p className="mt-0.5">
-                  Mobile browsers do not allow websites to silently read your OS address book in the background. Open your Phone Contacts app → Export as a <span className="font-mono font-semibold">.vcf</span> file once, then tap <strong>Sync All (.vcf)</strong> to check every number instantly on this device.
-                </p>
-              </div>
-            )}
 
             <input
               type="text"
@@ -647,10 +610,7 @@ export default function SendMoneyPage() {
                           <span>Found in Phone Contacts: {liveContactCheck.matchedDeviceContact.name}</span>
                         </p>
                         <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} •{' '}
-                          {liveContactCheck.matchedDeviceContact.source === 'contact-picker'
-                            ? 'Verified from phone Contact Picker'
-                            : 'Synced from .vcf contacts on this device'}
+                          Number: {liveContactCheck.normalizedPhone} • Verified from phone Contact Picker
                         </p>
                       </>
                     ) : liveContactCheck.matchedSavedContact ? (
@@ -718,20 +678,9 @@ export default function SendMoneyPage() {
                   </span>
                 </div>
 
-                {/* Quick actions: Bulk Sync All (.vcf), Pick 1 Contact, or Save into Contact List */}
+                {/* Quick actions: Open Choose Contact (supports Select All inside Chrome) or Save into Contact List */}
                 {!liveContactCheck.inAnyContactList && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      disabled={importingVcf}
-                      onClick={() => vcfInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
-                    >
-                      <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>
-                        {syncedContacts.length > 0 ? 'Update All Contacts (.vcf)' : 'Sync All (.vcf)'}
-                      </span>
-                    </button>
                     {deviceInfo.isMobile && contactPickerSupport.supported && (
                       <button
                         type="button"
@@ -740,7 +689,7 @@ export default function SendMoneyPage() {
                         className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
                       >
                         <Contact className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Pick 1 Contact</span>
+                        <span>Choose Contact (Pick / Select All)</span>
                       </button>
                     )}
                     {!showSaveContactForm && (
@@ -806,20 +755,32 @@ export default function SendMoneyPage() {
               </div>
             )}
 
-            {syncedContacts.length > 0 && !selectedContact && (
+            {deviceInfo.isMobile && syncedContacts.length > 0 && !selectedContact && (
               <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--sp-muted)]">
                 <span>Checking against {syncedContacts.length} synced phone contact(s) locally on this device.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearSyncedDeviceContacts(userId);
-                    setSyncedContacts([]);
-                    toast.success('Cleared synced contacts from this device.');
-                  }}
-                  className="shrink-0 font-semibold underline hover:text-[var(--sp-text)]"
-                >
-                  Clear Cache
-                </button>
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSyncedSearchQuery('');
+                      setShowSyncedPickerModal(true);
+                    }}
+                    className="font-semibold underline hover:text-[var(--sp-text)]"
+                  >
+                    Browse ({syncedContacts.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearSyncedDeviceContacts(userId);
+                      setSyncedContacts([]);
+                      toast.success('Cleared synced contacts from this device.');
+                    }}
+                    className="font-semibold underline hover:text-[var(--sp-text)]"
+                  >
+                    Clear Cache
+                  </button>
+                </div>
               </div>
             )}
 
@@ -962,6 +923,96 @@ export default function SendMoneyPage() {
           </button>
         </form>
       </Card>
+
+      {/* Searchable In-App Synced Contacts Modal after selecting All / multiple in Choose Contact */}
+      {showSyncedPickerModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-950/60 p-3 backdrop-blur-md sm:items-center sm:p-4">
+            <Card variant="glass" className="flex max-h-[82dvh] w-full max-w-md flex-col space-y-3" padding="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--sp-border)] pb-2.5">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[var(--sp-text)]">
+                    Synced Phone Contacts ({syncedContacts.length})
+                  </h3>
+                  <p className="text-[11px] text-[var(--sp-muted)]">
+                    Tap a contact to select for payment, or close to type any number manually.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSyncedPickerModal(false)}
+                  aria-label="Close contacts modal"
+                  className="rounded-lg p-1.5 text-[var(--sp-muted)] hover:bg-[var(--sp-surface-muted)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--sp-muted)]" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={syncedSearchQuery}
+                  onChange={(e) => setSyncedSearchQuery(e.target.value)}
+                  placeholder="Search name or mobile number..."
+                  className="w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] py-2 pl-8 pr-3 text-xs text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
+                />
+              </div>
+
+              <div className="flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+                {syncedContacts
+                  .filter((c) => {
+                    const q = syncedSearchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (c.name || '').toLowerCase().includes(q) ||
+                      (c.normalizedPhone || '').includes(q) ||
+                      (c.rawPhone || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((c) => (
+                    <button
+                      key={c.normalizedPhone}
+                      type="button"
+                      onClick={() => handleSelectFromSyncedList(c)}
+                      className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-2 text-left transition hover:border-[var(--sp-primary)] hover:bg-[var(--sp-primary-soft)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-[var(--sp-text)]">{c.name}</p>
+                        <p className="font-mono text-[11px] text-[var(--sp-muted)]">{c.normalizedPhone}</p>
+                      </div>
+                      <span className="shrink-0 text-[11px] font-bold text-[var(--sp-primary-ink)]">
+                        Select →
+                      </span>
+                    </button>
+                  ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--sp-border)] pt-2.5 text-xs">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setShowSyncedPickerModal(false);
+                    await handleChooseFromContacts();
+                  }}
+                  className="font-bold text-[var(--sp-primary-ink)] hover:underline"
+                >
+                  Open Phone Picker Again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSyncedPickerModal(false)}
+                  className="rounded-xl border border-[var(--sp-border)] px-3 py-1.5 font-semibold text-[var(--sp-text)]"
+                >
+                  Done
+                </button>
+              </div>
+            </Card>
+          </div>,
+          document.body
+        )}
     </CheckoutStage>
   );
 }

@@ -6,7 +6,6 @@ import {
   detectClientDevice,
   findMatchingPhoneContact,
   normalizePhoneNumber,
-  parseVCardContacts,
   pickMobilePhoneContact,
 } from '../src/utils/contactDetection.js';
 
@@ -113,37 +112,32 @@ test('Checks Contact Picker API safely per platform and handles permission denia
   assert.equal(noPhone.status, 'NO_USABLE_PHONE');
 });
 
-test('Parses multi-contact .vcf (vCard) exports locally and matches typed phone numbers cleanly', () => {
-  const sampleVcf = [
-    'BEGIN:VCARD',
-    'VERSION:3.0',
-    'FN:Priya Sharma',
-    'TEL;TYPE=CELL:+91 98765 43211',
-    'TEL;TYPE=HOME:09811122233',
-    'END:VCARD',
-    'BEGIN:VCARD',
-    'VERSION:2.1',
-    'N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Patel;Kiran;;;',
-    'TEL;CELL;PREF:tel:+91-98222-33344',
-    'END:VCARD',
-    'BEGIN:VCARD',
-    'VERSION:3.0',
-    'FN:Empty Contact',
-    'END:VCARD',
-  ].join('\r\n');
+test('Supports multi-select All mode inside Choose Contact and matches typed numbers', async () => {
+  let passedOpts = null;
+  const multiNav = {
+    contacts: {
+      getProperties: async () => ['name', 'tel'],
+      select: async (_props, opts) => {
+        passedOpts = opts;
+        return [
+          { name: ['Priya Sharma'], tel: ['+91 98765 43211'] },
+          { name: ['Kiran Patel'], tel: ['09822233344'] },
+        ];
+      },
+    },
+  };
 
-  const parsed = parseVCardContacts(sampleVcf);
-  assert.equal(parsed.totalCards, 3);
-  assert.equal(parsed.contacts.length, 2);
-  assert.equal(parsed.contacts[0].name, 'Priya Sharma');
-  assert.equal(parsed.contacts[0].allPhones.length, 2);
-  assert.equal(parsed.contacts[1].name, 'Kiran Patel');
-  assert.equal(parsed.contacts[1].normalizedPhone, '9822233344');
+  const multiRes = await pickMobilePhoneContact(multiNav, { multiple: true });
+  assert.deepEqual(passedOpts, { multiple: true });
+  assert.equal(multiRes.status, 'MULTI_SELECTED');
+  assert.equal(multiRes.contacts.length, 2);
+  assert.equal(multiRes.contacts[0].normalizedPhone, '9876543211');
+  assert.equal(multiRes.contacts[1].normalizedPhone, '9822233344');
 
-  const matchHome = findMatchingPhoneContact('9811122233', parsed.contacts, []);
-  assert.equal(matchHome.inAnyContactList, true);
-  assert.equal(matchHome.matchedDeviceContact?.name, 'Priya Sharma');
+  const matchCheck = findMatchingPhoneContact('9822233344', multiRes.contacts, []);
+  assert.equal(matchCheck.inAnyContactList, true);
+  assert.equal(matchCheck.matchedDeviceContact?.name, 'Kiran Patel');
 
-  const miss = findMatchingPhoneContact('9900112233', parsed.contacts, []);
-  assert.equal(miss.inAnyContactList, false);
+  const missCheck = findMatchingPhoneContact('9900112233', multiRes.contacts, []);
+  assert.equal(missCheck.inAnyContactList, false);
 });
