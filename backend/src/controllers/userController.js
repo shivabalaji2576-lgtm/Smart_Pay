@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Session = require('../models/Session');
 const { LoginHistory, RegisteredDevice } = require('../models/SecurityActivity');
 const { Beneficiary } = require('../models/Beneficiary');
+const Transaction = require('../models/Transaction');
 const { NOTIFICATION_CATEGORIES } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { sanitizeUser } = require('../services/authService');
@@ -125,7 +126,40 @@ async function revokeSession(req, res) {
 
 async function getBeneficiaries(req, res) {
   const beneficiaries = await Beneficiary.find({ userId: req.user._id }).sort({ isFavorite: -1, createdAt: -1 });
-  res.json({ success: true, data: { beneficiaries } });
+  const responseData = { beneficiaries };
+
+  if (req.query?.includeRecent === 'true') {
+    const recentTxns = await Transaction.find({
+      userId: req.user._id,
+      status: 'SUCCESS',
+      type: { $in: ['P2P_TRANSFER', 'MERCHANT_PAYMENT'] },
+    })
+      .select('counterpartyUserId recipientIdentifier recipientName createdAt')
+      .populate('counterpartyUserId', 'fullName mobile smartPayId upiStyleId')
+      .sort({ createdAt: -1 })
+      .limit(100);
+
+    const seenPhones = new Set(
+      beneficiaries.map((b) => normalizePhoneNumber(b.mobile)).filter(Boolean)
+    );
+    const recentContacts = [];
+    for (const txn of recentTxns) {
+      const cp = txn.counterpartyUserId;
+      const mobile = normalizePhoneNumber(cp?.mobile || txn.recipientIdentifier);
+      if (!mobile || seenPhones.has(mobile)) continue;
+      seenPhones.add(mobile);
+      recentContacts.push({
+        id: String(txn._id),
+        name: cp?.fullName || txn.recipientName || `SmartPay User ${mobile.slice(-4)}`,
+        mobile,
+        identifier: cp?.smartPayId || txn.recipientIdentifier || mobile,
+      });
+      if (recentContacts.length >= 50) break;
+    }
+    responseData.recentContacts = recentContacts;
+  }
+
+  res.json({ success: true, data: responseData });
 }
 
 async function addBeneficiary(req, res) {

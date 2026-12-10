@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
@@ -16,7 +16,8 @@ import {
   X,
   CheckCircle2,
   UserPlus,
-  RefreshCw,
+  Upload,
+  HelpCircle,
 } from 'lucide-react';
 import api from '../services/api';
 import { Card, CheckoutStage } from '../components/common/UI';
@@ -30,8 +31,8 @@ import {
   isPartialPhoneNumberInput,
   loadSyncedDeviceContacts,
   mergeAndSaveSyncedDeviceContacts,
+  parseVCardContacts,
   pickMobilePhoneContact,
-  syncMobilePhoneContacts,
 } from '../utils/contactDetection';
 import { formatINR } from '../utils/format';
 
@@ -54,6 +55,7 @@ export default function SendMoneyPage() {
   const { wallet } = useSelector((s) => s.wallet);
 
   const [beneficiaries, setBeneficiaries] = useState([]);
+  const [recentContacts, setRecentContacts] = useState([]);
   const [syncedContacts, setSyncedContacts] = useState(() => loadSyncedDeviceContacts(user?.id || user?._id));
   const [recipientIdentifier, setRecipientIdentifier] = useState(searchParams.get('to') || '');
   const [selectedBeneficiary, setSelectedBeneficiary] = useState(null);
@@ -65,7 +67,9 @@ export default function SendMoneyPage() {
   const [typedResolvedTarget, setTypedResolvedTarget] = useState(null);
   const [contactFeedback, setContactFeedback] = useState('');
   const [pickingContact, setPickingContact] = useState(false);
-  const [syncingContacts, setSyncingContacts] = useState(false);
+  const [importingVcf, setImportingVcf] = useState(false);
+  const [showSyncAllGuide, setShowSyncAllGuide] = useState(false);
+  const vcfInputRef = useRef(null);
   const [showSaveContactForm, setShowSaveContactForm] = useState(false);
   const [newContactName, setNewContactName] = useState('');
   const [savingContact, setSavingContact] = useState(false);
@@ -95,8 +99,11 @@ export default function SendMoneyPage() {
     }
 
     api
-      .get('/users/beneficiaries')
-      .then((r) => setBeneficiaries(r.data.data.beneficiaries || []))
+      .get('/users/beneficiaries', { params: { includeRecent: 'true' } })
+      .then((r) => {
+        setBeneficiaries(r.data.data.beneficiaries || []);
+        setRecentContacts(r.data.data.recentContacts || []);
+      })
       .catch(() => {});
 
     if (!editIntentId) {
@@ -158,6 +165,7 @@ export default function SendMoneyPage() {
           rawPhone: res.rawPhone,
           normalizedPhone: res.normalizedPhone,
           allPhones: res.allPhones || [],
+          source: 'contact-picker',
         };
         setSelectedContact(contactObj);
         setSelectedBeneficiary(null);
@@ -197,8 +205,8 @@ export default function SendMoneyPage() {
   }
 
   const liveContactCheck = useMemo(
-    () => findMatchingPhoneContact(recipientIdentifier, syncedContacts, beneficiaries),
-    [recipientIdentifier, syncedContacts, beneficiaries]
+    () => findMatchingPhoneContact(recipientIdentifier, syncedContacts, beneficiaries, recentContacts),
+    [recipientIdentifier, syncedContacts, beneficiaries, recentContacts]
   );
 
   const isPartialPhone = useMemo(
@@ -227,8 +235,14 @@ export default function SendMoneyPage() {
       seenPhones.add(cleanMobile);
       combined.push({ key: `ben-${b._id}`, name: b.name, phone: cleanMobile, source: 'Saved Contact', ben: b });
     }
+    for (const rc of recentContacts) {
+      const norm = rc?.mobile || '';
+      if (!norm || !norm.includes(digits) || seenPhones.has(norm)) continue;
+      seenPhones.add(norm);
+      combined.push({ key: `rec-${rc.id || norm}`, name: rc.name, phone: norm, source: 'Recent Transfer' });
+    }
     return combined.slice(0, 5);
-  }, [isPartialPhone, recipientIdentifier, syncedContacts, beneficiaries]);
+  }, [isPartialPhone, recipientIdentifier, syncedContacts, beneficiaries, recentContacts]);
 
   useEffect(() => {
     const phone = liveContactCheck.normalizedPhone;
@@ -270,32 +284,32 @@ export default function SendMoneyPage() {
     setNewContactName('');
   }, [liveContactCheck.normalizedPhone]);
 
-  async function handleSyncPhoneContacts() {
-    if (!deviceInfo.isMobile) return;
-    setContactFeedback('');
-    if (!contactPickerSupport.supported) {
-      const msg = 'Phone Contact Sync requires a supported mobile browser (e.g., Chrome on Android).';
-      setContactFeedback(msg);
-      toast(msg, { icon: 'ℹ️' });
-      return;
-    }
+  async function handleImportVcfContacts(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
-    setSyncingContacts(true);
+    setContactFeedback('');
+    setImportingVcf(true);
     try {
-      const res = await syncMobilePhoneContacts();
-      if (res.status === 'SYNCED') {
-        const merged = mergeAndSaveSyncedDeviceContacts(userId, res.contacts);
-        setSyncedContacts(merged);
-        toast.success(`Synced ${res.contacts.length} phone contact(s) for live checking.`);
-      } else if (res.status === 'PERMISSION_DENIED') {
-        const msg = 'Contacts permission was denied. Grant permission or enter numbers manually.';
-        setContactFeedback(msg);
-        toast.error(msg);
-      } else if (res.status === 'NO_USABLE_PHONE') {
-        toast.error('No usable phone numbers found in selected contacts.');
+      const text = await file.text();
+      const { contacts, totalCards } = parseVCardContacts(text);
+      if (contacts.length === 0) {
+        toast.error(
+          totalCards === 0
+            ? 'No valid contacts found in that .vcf file. Export contacts as .vcf from your Contacts app.'
+            : 'No phone numbers found inside that .vcf file.'
+        );
+        return;
       }
+      const merged = mergeAndSaveSyncedDeviceContacts(userId, contacts);
+      setSyncedContacts(merged);
+      setShowSyncAllGuide(false);
+      toast.success(`Synced all ${contacts.length} contact(s) locally from ${file.name}!`);
+    } catch {
+      toast.error('Unable to read the selected .vcf file.');
     } finally {
-      setSyncingContacts(false);
+      setImportingVcf(false);
     }
   }
 
@@ -338,7 +352,9 @@ export default function SendMoneyPage() {
   const matchedMobileDevicePhone =
     deviceInfo.isMobile && isSelectedContactMatch
       ? selectedContact.rawPhone
-      : deviceInfo.isMobile && liveContactCheck.matchedDeviceContact
+      : deviceInfo.isMobile &&
+        liveContactCheck.matchedDeviceContact &&
+        liveContactCheck.matchedDeviceContact.source === 'contact-picker'
       ? liveContactCheck.matchedDeviceContact.rawPhone
       : null;
 
@@ -516,8 +532,8 @@ export default function SendMoneyPage() {
               <label className="block text-xs font-semibold">
                 Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
               </label>
-              {deviceInfo.isMobile && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {deviceInfo.isMobile && (
                   <button
                     type="button"
                     disabled={pickingContact || submitting}
@@ -527,27 +543,49 @@ export default function SendMoneyPage() {
                     <Contact className="h-3.5 w-3.5" />
                     <span>{pickingContact ? 'Opening...' : 'Choose Contact'}</span>
                   </button>
-                  {contactPickerSupport.supported && (
-                    <button
-                      type="button"
-                      disabled={syncingContacts || submitting}
-                      onClick={handleSyncPhoneContacts}
-                      className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)] disabled:opacity-50"
-                      title="Sync contacts from your phone so typed numbers auto-verify instantly"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${syncingContacts ? 'animate-spin' : ''}`} />
-                      <span>
-                        {syncingContacts
-                          ? 'Syncing...'
-                          : syncedContacts.length > 0
-                          ? `Synced (${syncedContacts.length})`
-                          : 'Sync Contacts'}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  disabled={importingVcf || submitting}
+                  onClick={() => vcfInputRef.current?.click()}
+                  className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)] disabled:opacity-50"
+                  title="Import all contacts at once from a phone .vcf export file"
+                >
+                  <Upload className="h-3 w-3" />
+                  <span>
+                    {importingVcf
+                      ? 'Importing...'
+                      : syncedContacts.length > 0
+                      ? `All Synced (${syncedContacts.length})`
+                      : 'Sync All (.vcf)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSyncAllGuide((v) => !v)}
+                  aria-label="How Sync All works"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] text-[var(--sp-muted)] hover:text-[var(--sp-text)]"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  ref={vcfInputRef}
+                  type="file"
+                  accept=".vcf,.vcard,text/vcard,text/x-vcard"
+                  onChange={handleImportVcfContacts}
+                  className="hidden"
+                />
+              </div>
             </div>
+
+            {showSyncAllGuide && (
+              <div className="mb-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] text-[var(--sp-muted)]">
+                <p className="font-semibold text-[var(--sp-text)]">How to sync all contacts at once (without picking one by one)</p>
+                <p className="mt-0.5">
+                  Mobile browsers do not allow websites to silently read your OS address book in the background. Open your Phone Contacts app → Export as a <span className="font-mono font-semibold">.vcf</span> file once, then tap <strong>Sync All (.vcf)</strong> to check every number instantly on this device.
+                </p>
+              </div>
+            )}
 
             <input
               type="text"
@@ -609,7 +647,10 @@ export default function SendMoneyPage() {
                           <span>Found in Phone Contacts: {liveContactCheck.matchedDeviceContact.name}</span>
                         </p>
                         <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} • Verified from synced device contacts
+                          Number: {liveContactCheck.normalizedPhone} •{' '}
+                          {liveContactCheck.matchedDeviceContact.source === 'contact-picker'
+                            ? 'Verified from phone Contact Picker'
+                            : 'Synced from .vcf contacts on this device'}
                         </p>
                       </>
                     ) : liveContactCheck.matchedSavedContact ? (
@@ -622,6 +663,16 @@ export default function SendMoneyPage() {
                           Number: {liveContactCheck.normalizedPhone} • Saved SmartPay contact
                         </p>
                       </>
+                    ) : liveContactCheck.matchedRecentContact ? (
+                      <>
+                        <p className="flex items-center gap-1.5 font-extrabold">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          <span>Found in Recent Transfers: {liveContactCheck.matchedRecentContact.name}</span>
+                        </p>
+                        <p className="font-mono text-[11px] opacity-90">
+                          Number: {liveContactCheck.normalizedPhone} • Auto-synced from previous SmartPay payments
+                        </p>
+                      </>
                     ) : (
                       <>
                         <p className="flex items-center gap-1.5 font-extrabold">
@@ -631,8 +682,8 @@ export default function SendMoneyPage() {
                         <p className="text-[11px] opacity-90">
                           <span className="font-mono font-semibold">{liveContactCheck.normalizedPhone}</span> was not found in{' '}
                           {syncedContacts.length > 0
-                            ? `your ${syncedContacts.length} synced phone contact(s) or ${beneficiaries.length} saved contact(s).`
-                            : `your ${beneficiaries.length} saved SmartPay contact(s).`}
+                            ? `your ${syncedContacts.length} synced phone contact(s), ${beneficiaries.length} saved contact(s), or ${recentContacts.length} recent transfer(s).`
+                            : `your ${beneficiaries.length} saved contact(s) or ${recentContacts.length} recent transfer(s).`}
                         </p>
                       </>
                     )}
@@ -652,7 +703,7 @@ export default function SendMoneyPage() {
                     className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                       liveContactCheck.matchedDeviceContact
                         ? 'bg-emerald-600 text-white'
-                        : liveContactCheck.matchedSavedContact
+                        : liveContactCheck.matchedSavedContact || liveContactCheck.matchedRecentContact
                         ? 'bg-teal-600 text-white'
                         : 'bg-amber-600 text-white'
                     }`}
@@ -661,24 +712,35 @@ export default function SendMoneyPage() {
                       ? 'In Phone Contacts'
                       : liveContactCheck.matchedSavedContact
                       ? 'In Contact List'
+                      : liveContactCheck.matchedRecentContact
+                      ? 'Recent Contact'
                       : 'Not Saved'}
                   </span>
                 </div>
 
-                {/* Quick actions: Sync from Mobile OS Contact Picker or Save into Contact List */}
+                {/* Quick actions: Bulk Sync All (.vcf), Pick 1 Contact, or Save into Contact List */}
                 {!liveContactCheck.inAnyContactList && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={importingVcf}
+                      onClick={() => vcfInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                      <span>
+                        {syncedContacts.length > 0 ? 'Update All Contacts (.vcf)' : 'Sync All (.vcf)'}
+                      </span>
+                    </button>
                     {deviceInfo.isMobile && contactPickerSupport.supported && (
                       <button
                         type="button"
-                        disabled={syncingContacts}
-                        onClick={handleSyncPhoneContacts}
+                        disabled={pickingContact}
+                        onClick={handleChooseFromContacts}
                         className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
                       >
                         <Contact className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>
-                          {syncedContacts.length > 0 ? 'Re-sync Phone Contacts' : 'Check in Phone Contacts'}
-                        </span>
+                        <span>Pick 1 Contact</span>
                       </button>
                     )}
                     {!showSaveContactForm && (
@@ -736,15 +798,15 @@ export default function SendMoneyPage() {
                   </div>
                 )}
 
-                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact && (
+                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact?.source === 'contact-picker' && (
                   <p className="text-[11px] opacity-85">
-                    Matched your synced phone contact — Trust confirmation can be skipped if security checks pass.
+                    Matched your phone contact from Contact Picker — Trust confirmation can be skipped if security checks pass.
                   </p>
                 )}
               </div>
             )}
 
-            {deviceInfo.isMobile && syncedContacts.length > 0 && !selectedContact && (
+            {syncedContacts.length > 0 && !selectedContact && (
               <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--sp-muted)]">
                 <span>Checking against {syncedContacts.length} synced phone contact(s) locally on this device.</span>
                 <button
@@ -752,7 +814,7 @@ export default function SendMoneyPage() {
                   onClick={() => {
                     clearSyncedDeviceContacts(userId);
                     setSyncedContacts([]);
-                    toast.success('Cleared cached phone contacts from this device.');
+                    toast.success('Cleared synced contacts from this device.');
                   }}
                   className="shrink-0 font-semibold underline hover:text-[var(--sp-text)]"
                 >

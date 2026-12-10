@@ -238,6 +238,113 @@ export function loadSyncedDeviceContacts(userId) {
   }
 }
 
+function decodeQuotedPrintableUtf8(str) {
+  const cleaned = String(str || '').replace(/=\r?\n/g, '');
+  const bytes = [];
+  for (let i = 0; i < cleaned.length; i++) {
+    if (cleaned[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(cleaned.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(cleaned.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      const code = cleaned.charCodeAt(i);
+      bytes.push(code & 0xff);
+    }
+  }
+  try {
+    return new TextDecoder('utf-8').decode(new Uint8Array(bytes));
+  } catch {
+    return cleaned;
+  }
+}
+
+function unescapeVCardValue(val) {
+  return String(val || '')
+    .replace(/\\n/gi, ' ')
+    .replace(/\\([,;\\:])/g, '$1')
+    .trim();
+}
+
+function parseVCardStructuredName(rawN) {
+  const parts = String(rawN || '').split(';').map((p) => unescapeVCardValue(p));
+  const [last = '', first = '', middle = '', prefix = '', suffix = ''] = parts;
+  return [prefix, first, middle, last, suffix].filter(Boolean).join(' ').trim();
+}
+
+/**
+ * Parses a standard .vcf (vCard 2.1 / 3.0 / 4.0) contact export locally on-device
+ * so mobile users can import ALL phone contacts in a single file without tapping
+ * individual checkboxes inside the browser Contact Picker.
+ */
+export function parseVCardContacts(vcfText) {
+  const text = String(vcfText || '');
+  if (!text.trim()) {
+    return { contacts: [], totalCards: 0 };
+  }
+
+  // Handle quoted-printable soft breaks first, then RFC 2425 line folding
+  const unfolded = text
+    .replace(/=\r?\n(?=[^\r\n]*)/g, (match, offset, full) => {
+      const lineStart = full.lastIndexOf('\n', offset - 1) + 1;
+      const lineHead = full.slice(lineStart, offset);
+      return /QUOTED-PRINTABLE/i.test(lineHead) ? '' : match;
+    })
+    .replace(/\r?\n[ \t]/g, '');
+
+  const cardMatches = unfolded.match(/BEGIN:VCARD[\s\S]*?END:VCARD/gi) || [];
+  const contacts = [];
+
+  for (const card of cardMatches) {
+    const lines = card.split(/\r?\n/);
+    let fnName = '';
+    let nName = '';
+    let orgName = '';
+    const phoneMap = new Map();
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const colonIdx = line.indexOf(':');
+      if (colonIdx === -1) continue;
+
+      const leftPart = line.slice(0, colonIdx);
+      const rawValue = line.slice(colonIdx + 1);
+      const propAndParams = leftPart.split(';');
+      const propName = propAndParams[0].replace(/^[^.]+\./, '').toUpperCase();
+      const paramsUpper = propAndParams.slice(1).join(';').toUpperCase();
+      const value = paramsUpper.includes('QUOTED-PRINTABLE')
+        ? decodeQuotedPrintableUtf8(rawValue)
+        : rawValue;
+
+      if (propName === 'FN' && !fnName) {
+        fnName = unescapeVCardValue(value);
+      } else if (propName === 'N' && !nName) {
+        nName = parseVCardStructuredName(value);
+      } else if (propName === 'ORG' && !orgName) {
+        orgName = unescapeVCardValue(value.replace(/;/g, ' '));
+      } else if (propName === 'TEL') {
+        const cleanedRaw = unescapeVCardValue(value).replace(/^tel:/i, '').trim();
+        const normalized = normalizePhoneNumber(cleanedRaw);
+        if (normalized && !phoneMap.has(normalized)) {
+          phoneMap.set(normalized, { raw: cleanedRaw, normalized });
+        }
+      }
+    }
+
+    const phones = Array.from(phoneMap.values());
+    if (phones.length === 0) continue;
+
+    contacts.push({
+      name: fnName || nName || orgName || 'Phone Contact',
+      rawPhone: phones[0].raw,
+      normalizedPhone: phones[0].normalized,
+      allPhones: phones,
+      source: 'vcf-import',
+    });
+  }
+
+  return { contacts, totalCards: cardMatches.length };
+}
+
 export function mergeAndSaveSyncedDeviceContacts(userId, incomingContacts = []) {
   const existing = loadSyncedDeviceContacts(userId);
   const byPhone = new Map();
@@ -245,11 +352,16 @@ export function mergeAndSaveSyncedDeviceContacts(userId, incomingContacts = []) 
   for (const item of [...existing, ...incomingContacts]) {
     if (!item?.normalizedPhone) continue;
     const prev = byPhone.get(item.normalizedPhone);
+    const resolvedSource =
+      item.source === 'contact-picker' || prev?.source === 'contact-picker'
+        ? 'contact-picker'
+        : item.source || prev?.source || 'vcf-import';
     byPhone.set(item.normalizedPhone, {
       name: item.name || prev?.name || 'Phone Contact',
       rawPhone: item.rawPhone || prev?.rawPhone || item.normalizedPhone,
       normalizedPhone: item.normalizedPhone,
       allPhones: item.allPhones?.length ? item.allPhones : prev?.allPhones || [],
+      source: resolvedSource,
     });
   }
 
@@ -282,12 +394,14 @@ export function isPartialPhoneNumberInput(rawInput) {
 }
 
 /**
- * Matches a complete entered mobile number against device-synced contacts and SmartPay saved contacts.
+ * Matches a complete entered mobile number against device-synced contacts,
+ * SmartPay saved contacts, and recent transfer contacts.
  */
 export function findMatchingPhoneContact(
   rawInput,
   syncedDeviceContacts = [],
-  savedBeneficiaries = []
+  savedBeneficiaries = [],
+  recentContacts = []
 ) {
   const normalizedPhone = normalizePhoneNumber(rawInput);
   if (!normalizedPhone) {
@@ -296,6 +410,7 @@ export function findMatchingPhoneContact(
       normalizedPhone: '',
       matchedDeviceContact: null,
       matchedSavedContact: null,
+      matchedRecentContact: null,
       inAnyContactList: false,
     };
   }
@@ -317,11 +432,17 @@ export function findMatchingPhoneContact(
       arePhoneNumbersEqual(ben?.smartPayId, normalizedPhone)
     ) || null;
 
+  const matchedRecentContact =
+    (recentContacts || []).find((rc) =>
+      arePhoneNumbersEqual(rc?.mobile || rc?.identifier, normalizedPhone)
+    ) || null;
+
   return {
     isPhoneNumber: true,
     normalizedPhone,
     matchedDeviceContact,
     matchedSavedContact,
-    inAnyContactList: Boolean(matchedDeviceContact || matchedSavedContact),
+    matchedRecentContact,
+    inAnyContactList: Boolean(matchedDeviceContact || matchedSavedContact || matchedRecentContact),
   };
 }
