@@ -8,6 +8,10 @@ import {
   normalizePhoneNumber,
   pickMobilePhoneContact,
 } from '../src/utils/contactDetection.js';
+import {
+  fetchAllGoogleContacts,
+  parseGooglePeopleConnections,
+} from '../src/utils/googleContactsSync.js';
 
 test('Normalizes phone numbers across country codes, spaces, dashes, and parentheses', () => {
   assert.equal(normalizePhoneNumber('+91 98765 43210'), '9876543210');
@@ -140,4 +144,49 @@ test('Supports multi-select All mode inside Choose Contact and matches typed num
 
   const missCheck = findMatchingPhoneContact('9900112233', multiRes.contacts, []);
   assert.equal(missCheck.inAnyContactList, false);
+});
+
+test('Normalizes paginated Google People API contacts into client lookup list', async () => {
+  const sampleParsed = parseGooglePeopleConnections([
+    {
+      names: [{ displayName: 'Neha Google' }],
+      phoneNumbers: [{ value: '+91 98123 45678' }, { value: '09812345678' }],
+    },
+    {
+      names: [{ displayName: 'Email Only' }],
+      phoneNumbers: [],
+    },
+  ]);
+  assert.equal(sampleParsed.length, 1);
+  assert.equal(sampleParsed[0].name, 'Neha Google');
+  assert.equal(sampleParsed[0].allPhones.length, 1);
+  assert.equal(sampleParsed[0].source, 'google-contacts');
+
+  let calls = 0;
+  const mockFetch = async (url) => {
+    calls += 1;
+    if (calls === 1) {
+      assert.equal(url.includes('personFields=names%2CphoneNumbers'), true);
+      return {
+        ok: true,
+        json: async () => ({
+          connections: [{ names: [{ displayName: 'Page One User' }], phoneNumbers: [{ value: '9876500001' }] }],
+          nextPageToken: 'PAGE_2',
+        }),
+      };
+    }
+    assert.equal(url.includes('pageToken=PAGE_2'), true);
+    return {
+      ok: true,
+      json: async () => ({
+        connections: [{ names: [{ displayName: 'Page Two User' }], phoneNumbers: [{ value: '+91 98765 00002' }] }],
+      }),
+    };
+  };
+
+  const fetched = await fetchAllGoogleContacts('mock_google_token', mockFetch);
+  assert.equal(calls, 2);
+  assert.equal(fetched.contacts.length, 2);
+  assert.equal(fetched.contacts[1].normalizedPhone, '9876500002');
+  assert.equal(fetched.contacts[1].source, 'google-contacts');
 });

@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   UserPlus,
   Search,
+  RefreshCw,
+  Copy,
 } from 'lucide-react';
 import api from '../services/api';
 import { Card, CheckoutStage } from '../components/common/UI';
@@ -33,6 +35,11 @@ import {
   mergeAndSaveSyncedDeviceContacts,
   pickMobilePhoneContact,
 } from '../utils/contactDetection';
+import {
+  getSavedGoogleClientIdOverride,
+  saveGoogleClientIdOverride,
+  syncGoogleContactsWithOAuth,
+} from '../utils/googleContactsSync';
 import { formatINR } from '../utils/format';
 
 /**
@@ -66,6 +73,9 @@ export default function SendMoneyPage() {
   const [typedResolvedTarget, setTypedResolvedTarget] = useState(null);
   const [contactFeedback, setContactFeedback] = useState('');
   const [pickingContact, setPickingContact] = useState(false);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
+  const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
+  const [googleClientIdInput, setGoogleClientIdInput] = useState(() => getSavedGoogleClientIdOverride());
   const [showSyncedPickerModal, setShowSyncedPickerModal] = useState(false);
   const [syncedSearchQuery, setSyncedSearchQuery] = useState('');
   const [showSaveContactForm, setShowSaveContactForm] = useState(false);
@@ -295,12 +305,49 @@ export default function SendMoneyPage() {
   }, [liveContactCheck.normalizedPhone]);
 
   async function handleSelectFromSyncedList(contactObj) {
-    setSelectedContact(contactObj);
+    setSelectedContact(contactObj?.source === 'contact-picker' ? contactObj : null);
     setSelectedBeneficiary(null);
     setRecipientIdentifier(contactObj.normalizedPhone);
     setShowSyncedPickerModal(false);
     setFormError('');
     await lookupContactRecipient(contactObj.normalizedPhone);
+  }
+
+  async function handleSyncGoogleContacts(overrideId) {
+    setFormError('');
+    setContactFeedback('');
+    setSyncingGoogle(true);
+    try {
+      const res = await syncGoogleContactsWithOAuth({ clientId: overrideId });
+      if (res.status === 'UNCONFIGURED') {
+        setShowGoogleSetupModal(true);
+        return;
+      }
+      if (res.status === 'SYNCED') {
+        const merged = userId
+          ? mergeAndSaveSyncedDeviceContacts(userId, res.contacts)
+          : res.contacts;
+        setSyncedContacts(merged);
+        setShowGoogleSetupModal(false);
+        setSyncedSearchQuery('');
+        setShowSyncedPickerModal(true);
+        toast.success(`Synced all ${res.contacts.length} Google contact(s) locally on this device!`);
+      } else if (res.status === 'NO_CONTACTS') {
+        toast('Google account connected, but no contacts with phone numbers were found.', { icon: 'ℹ️' });
+      } else if (res.status === 'CANCELLED') {
+        // User closed Google consent dialog
+      } else if (res.status === 'DENIED' || res.status === 'ERROR') {
+        const msg = res.error || 'Could not sync Google Contacts.';
+        setContactFeedback(msg);
+        toast.error(msg);
+      }
+    } catch (err) {
+      const msg = err?.message || 'Unable to sync Google Contacts.';
+      setContactFeedback(msg);
+      toast.error(msg);
+    } finally {
+      setSyncingGoogle(false);
+    }
   }
 
   async function handleQuickSaveContact(e) {
@@ -522,8 +569,8 @@ export default function SendMoneyPage() {
               <label className="block text-xs font-semibold">
                 Recipient (Any Mobile Number, UPI ID, Bank Handle, or SmartPay ID)
               </label>
-              {deviceInfo.isMobile && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {deviceInfo.isMobile && (
                   <button
                     type="button"
                     disabled={pickingContact || submitting}
@@ -533,21 +580,31 @@ export default function SendMoneyPage() {
                     <Contact className="h-3.5 w-3.5" />
                     <span>{pickingContact ? 'Opening...' : 'Choose Contact'}</span>
                   </button>
-                  {syncedContacts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSyncedSearchQuery('');
-                        setShowSyncedPickerModal(true);
-                      }}
-                      className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)]"
-                    >
-                      <UserCheck className="h-3 w-3 text-emerald-500" />
-                      <span>Contacts ({syncedContacts.length})</span>
-                    </button>
-                  )}
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  disabled={syncingGoogle || submitting}
+                  onClick={() => handleSyncGoogleContacts()}
+                  className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)] disabled:opacity-50"
+                  title="Sign in with Google once to sync all Google Contacts"
+                >
+                  <RefreshCw className={`h-3 w-3 text-[var(--sp-primary-ink)] ${syncingGoogle ? 'animate-spin' : ''}`} />
+                  <span>{syncingGoogle ? 'Syncing Google...' : 'Sync Google'}</span>
+                </button>
+                {syncedContacts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSyncedSearchQuery('');
+                      setShowSyncedPickerModal(true);
+                    }}
+                    className="sp-glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold text-[var(--sp-text)] transition hover:border-[var(--sp-primary)]"
+                  >
+                    <UserCheck className="h-3 w-3 text-emerald-500" />
+                    <span>Contacts ({syncedContacts.length})</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <input
@@ -607,10 +664,17 @@ export default function SendMoneyPage() {
                       <>
                         <p className="flex items-center gap-1.5 font-extrabold">
                           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span>Found in Phone Contacts: {liveContactCheck.matchedDeviceContact.name}</span>
+                          <span>
+                            {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                              ? `Found in Google Contacts: ${liveContactCheck.matchedDeviceContact.name}`
+                              : `Found in Phone Contacts: ${liveContactCheck.matchedDeviceContact.name}`}
+                          </span>
                         </p>
                         <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} • Verified from phone Contact Picker
+                          Number: {liveContactCheck.normalizedPhone} •{' '}
+                          {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                            ? 'Synced from Google Contacts'
+                            : 'Verified from phone Contact Picker'}
                         </p>
                       </>
                     ) : liveContactCheck.matchedSavedContact ? (
@@ -669,7 +733,9 @@ export default function SendMoneyPage() {
                     }`}
                   >
                     {liveContactCheck.matchedDeviceContact
-                      ? 'In Phone Contacts'
+                      ? liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                        ? 'In Google Contacts'
+                        : 'In Phone Contacts'
                       : liveContactCheck.matchedSavedContact
                       ? 'In Contact List'
                       : liveContactCheck.matchedRecentContact
@@ -678,9 +744,18 @@ export default function SendMoneyPage() {
                   </span>
                 </div>
 
-                {/* Quick actions: Open Choose Contact (supports Select All inside Chrome) or Save into Contact List */}
+                {/* Quick actions: Sync Google Contacts, Choose Contact, or Save into Contact List */}
                 {!liveContactCheck.inAnyContactList && (
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={syncingGoogle}
+                      onClick={() => handleSyncGoogleContacts()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 text-teal-600 dark:text-teal-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
+                      <span>{syncingGoogle ? 'Syncing Google...' : 'Sync Google Contacts'}</span>
+                    </button>
                     {deviceInfo.isMobile && contactPickerSupport.supported && (
                       <button
                         type="button"
@@ -755,9 +830,9 @@ export default function SendMoneyPage() {
               </div>
             )}
 
-            {deviceInfo.isMobile && syncedContacts.length > 0 && !selectedContact && (
+            {syncedContacts.length > 0 && !selectedContact && (
               <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--sp-muted)]">
-                <span>Checking against {syncedContacts.length} synced phone contact(s) locally on this device.</span>
+                <span>Checking against {syncedContacts.length} synced contact(s) locally on this device.</span>
                 <div className="flex shrink-0 items-center gap-2.5">
                   <button
                     type="button"
@@ -991,16 +1066,30 @@ export default function SendMoneyPage() {
               </div>
 
               <div className="flex items-center justify-between gap-2 border-t border-[var(--sp-border)] pt-2.5 text-xs">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setShowSyncedPickerModal(false);
-                    await handleChooseFromContacts();
-                  }}
-                  className="font-bold text-[var(--sp-primary-ink)] hover:underline"
-                >
-                  Open Phone Picker Again
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  {deviceInfo.isMobile && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setShowSyncedPickerModal(false);
+                        await handleChooseFromContacts();
+                      }}
+                      className="font-bold text-[var(--sp-primary-ink)] hover:underline"
+                    >
+                      Phone Picker
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowSyncedPickerModal(false);
+                      handleSyncGoogleContacts();
+                    }}
+                    className="font-bold text-[var(--sp-primary-ink)] hover:underline"
+                  >
+                    Sync Google
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowSyncedPickerModal(false)}
@@ -1008,6 +1097,111 @@ export default function SendMoneyPage() {
                 >
                   Done
                 </button>
+              </div>
+            </Card>
+          </div>,
+          document.body
+        )}
+
+      {/* One-time Google OAuth Client ID Setup Modal when VITE_GOOGLE_CLIENT_ID is not yet set */}
+      {showGoogleSetupModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-3 backdrop-blur-md sm:p-4">
+            <Card variant="glass" className="max-h-[88dvh] w-full max-w-md space-y-3.5 overflow-y-auto" padding="p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2 border-b border-[var(--sp-border)] pb-2.5">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[var(--sp-text)]">
+                    Connect Google Contacts (One-Time Setup)
+                  </h3>
+                  <p className="text-[11px] text-[var(--sp-muted)]">
+                    Add your free Google OAuth 2.0 Web Client ID to pull all Google Contacts in 1 tap.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGoogleSetupModal(false)}
+                  aria-label="Close Google setup modal"
+                  className="rounded-lg p-1.5 text-[var(--sp-muted)] hover:bg-[var(--sp-surface-muted)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-[var(--sp-muted)]">
+                <li>
+                  Open <strong className="text-[var(--sp-text)]">console.cloud.google.com</strong> → Enable{' '}
+                  <strong className="text-[var(--sp-text)]">Google People API</strong>.
+                </li>
+                <li>
+                  Configure <strong className="text-[var(--sp-text)]">OAuth consent screen</strong> (External → add your Gmail as a Test User) with scope{' '}
+                  <code className="rounded bg-[var(--sp-surface-muted)] px-1 font-mono text-[10px]">
+                    contacts.readonly
+                  </code>.
+                </li>
+                <li>
+                  Create <strong className="text-[var(--sp-text)]">Credentials → OAuth client ID → Web application</strong> and add this exact{' '}
+                  <strong className="text-[var(--sp-text)]">Authorized JavaScript origin</strong>:
+                  <div className="mt-1 flex items-center justify-between gap-2 rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-2.5 py-1.5">
+                    <code className="truncate font-mono text-[11px] font-bold text-[var(--sp-text)]">
+                      {typeof window !== 'undefined' ? window.location.origin : 'https://smart-pay-sand.vercel.app'}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                        if (origin && navigator.clipboard) {
+                          navigator.clipboard.writeText(origin);
+                          toast.success('Copied site origin URL!');
+                        }
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--sp-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--sp-primary-ink)]"
+                    >
+                      <Copy className="h-3 w-3" /> Copy
+                    </button>
+                  </div>
+                </li>
+                <li>
+                  Paste the Web Client ID below to test immediately, or set{' '}
+                  <code className="rounded bg-[var(--sp-surface-muted)] px-1 font-mono text-[10px]">
+                    VITE_GOOGLE_CLIENT_ID
+                  </code>{' '}
+                  in Vercel Environment Variables for everyone.
+                </li>
+              </ol>
+
+              <div className="space-y-2 pt-1 text-xs">
+                <label className="block font-semibold text-[var(--sp-text)]">
+                  Google OAuth Web Client ID
+                </label>
+                <input
+                  type="text"
+                  value={googleClientIdInput}
+                  onChange={(e) => setGoogleClientIdInput(e.target.value)}
+                  placeholder="1234567890-xxxxx.apps.googleusercontent.com"
+                  className="w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 font-mono text-[11px] text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
+                />
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowGoogleSetupModal(false)}
+                    className="rounded-xl border border-[var(--sp-border)] px-3 py-1.5 font-semibold text-[var(--sp-text)]"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!googleClientIdInput.trim() || syncingGoogle}
+                    onClick={() => {
+                      const clean = googleClientIdInput.trim();
+                      saveGoogleClientIdOverride(clean);
+                      handleSyncGoogleContacts(clean);
+                    }}
+                    className="sp-btn-primary rounded-xl px-4 py-1.5 font-bold disabled:opacity-50"
+                  >
+                    Save &amp; Sync Google
+                  </button>
+                </div>
               </div>
             </Card>
           </div>,
