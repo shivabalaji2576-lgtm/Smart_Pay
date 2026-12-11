@@ -159,7 +159,7 @@ export default function SendMoneyReviewPage() {
                 }`}
               >
                 {intent.deviceType === 'MOBILE' && intent.contactMatchVerified
-                  ? 'Mobile Contact Matched'
+                  ? 'Synced Contact Matched (Debits on PIN)'
                   : intent.deviceType === 'DESKTOP'
                   ? 'Desktop — Trust Check Required'
                   : 'Unverified Entry — Trust Check Required'}

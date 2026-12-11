@@ -304,4 +304,53 @@ describe('Mobile Contact-Based Recipient Detection & Trust Decision Rules', () =
     expect(confirmExt.body.data.transaction.paymentMethod).toBe('EXTERNAL_TRANSFER_SIMULATED');
     expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(startBal - 90);
   });
+
+  test('Mobile user sends to synced unflagged new user -> skips Trust even before email OTP verification and debits on confirm', async () => {
+    const newReg = await request(app).post('/api/auth/register').send({
+      fullName: 'Synced Friend',
+      email: 'syncedfriend@example.com',
+      mobile: '9777666555',
+      password: 'Password@123!',
+    });
+    expect(newReg.status).toBe(201);
+
+    const startBal = (await Wallet.findOne({ userId: aaravUser._id })).balance;
+    const createRes = await request(app)
+      .post('/api/payments/intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        recipientIdentifier: '9777666555',
+        amount: 75,
+        deviceType: 'MOBILE',
+        selectedFromContacts: true,
+        selectedContactPhone: '+91 97776 66555',
+      });
+    expect(createRes.status).toBe(201);
+    expect(createRes.body.data.intent.contactMatchVerified).toBe(true);
+
+    const intentId = createRes.body.data.intent.id;
+    await request(app)
+      .post(`/api/payments/intents/${intentId}/review`)
+      .set('Authorization', `Bearer ${aaravToken}`);
+
+    const pinRes = await request(app)
+      .post('/api/payments/verify-transaction-pin')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({ intentId, pin: '1234' });
+    expect(pinRes.status).toBe(200);
+    expect(pinRes.body.data.intent.requiresTrustVerification).toBe(false);
+    expect(pinRes.body.data.intent.workflowStatus).toBe('READY_TO_PAY');
+    expect(pinRes.body.data.intent.nextStep).toBe('CONFIRM');
+
+    const confirmRes = await request(app)
+      .post(`/api/payments/intents/${intentId}/confirm`)
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        authorizationChallenge: pinRes.body.data.authorizationChallenge,
+        idempotencyKey: createRes.body.data.intent.intentRef,
+      });
+    expect(confirmRes.status).toBe(201);
+    expect(confirmRes.body.data.intent.workflowStatus).toBe('SUCCESS');
+    expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(startBal - 75);
+  });
 });

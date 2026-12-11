@@ -305,7 +305,7 @@ export default function SendMoneyPage() {
   }, [liveContactCheck.normalizedPhone]);
 
   async function handleSelectFromSyncedList(contactObj) {
-    setSelectedContact(contactObj?.source === 'contact-picker' ? contactObj : null);
+    setSelectedContact(contactObj || null);
     setSelectedBeneficiary(null);
     setRecipientIdentifier(contactObj.normalizedPhone);
     setShowSyncedPickerModal(false);
@@ -388,11 +388,12 @@ export default function SendMoneyPage() {
 
   const matchedMobileDevicePhone =
     deviceInfo.isMobile && isSelectedContactMatch
-      ? selectedContact.rawPhone
-      : deviceInfo.isMobile &&
-        liveContactCheck.matchedDeviceContact &&
-        liveContactCheck.matchedDeviceContact.source === 'contact-picker'
-      ? liveContactCheck.matchedDeviceContact.rawPhone
+      ? selectedContact.rawPhone || selectedContact.normalizedPhone
+      : deviceInfo.isMobile && liveContactCheck.matchedDeviceContact
+      ? liveContactCheck.matchedDeviceContact.rawPhone ||
+        liveContactCheck.matchedDeviceContact.normalizedPhone
+      : deviceInfo.isMobile && liveContactCheck.matchedSavedContact?.mobile
+      ? liveContactCheck.matchedSavedContact.mobile
       : null;
 
   async function handleContinue(e) {
@@ -527,7 +528,7 @@ export default function SendMoneyPage() {
                   key={b._id}
                   type="button"
                   onClick={() => {
-                    setRecipientIdentifier(b.smartPayId || b.upiStyleId || b.mobile);
+                    setRecipientIdentifier(b.mobile || b.smartPayId || b.upiStyleId);
                     setSelectedBeneficiary(b);
                     setFormError('');
                   }}
@@ -822,9 +823,11 @@ export default function SendMoneyPage() {
                   </div>
                 )}
 
-                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact?.source === 'contact-picker' && (
+                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact && (
                   <p className="text-[11px] opacity-85">
-                    Matched your phone contact from Contact Picker — Trust confirmation can be skipped if security checks pass.
+                    {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                      ? 'Matched your synced Google Contact — Trust check is skipped and money debits immediately after entering your PIN.'
+                      : 'Matched your synced phone contact — Trust check is skipped and money debits immediately after entering your PIN.'}
                   </p>
                 )}
               </div>
@@ -890,7 +893,7 @@ export default function SendMoneyPage() {
                     )}
                     <p className="mt-0.5 text-[11px]">
                       {isSelectedContactMatch
-                        ? 'Matches phone contact — Trust check can be skipped if security checks pass.'
+                        ? 'Matches synced contact — Trust check is skipped and money debits directly after PIN verification.'
                         : 'Edited number does not match selected contact — Trust confirmation will appear after PIN.'}
                     </p>
                   </div>

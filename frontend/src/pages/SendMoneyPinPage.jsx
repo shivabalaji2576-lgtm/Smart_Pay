@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { Lock, ArrowLeft, ShieldCheck, Eye, EyeOff, Delete, KeyRound } from 'lucide-react';
 import api from '../services/api';
 import { setUser } from '../store/slices/authSlice';
+import { fetchWallet } from '../store/slices/walletSlice';
 import { Card, CheckoutStage, SkeletonCard } from '../components/common/UI';
 import {
   FailureShakeEffect,
@@ -43,6 +44,7 @@ export default function SendMoneyPinPage() {
   const [error, setError] = useState('');
   const [shakeCount, setShakeCount] = useState(0);
   const [loadingIntent, setLoadingIntent] = useState(true);
+  const [intentData, setIntentData] = useState(null);
   const [verifying, setVerifying] = useState(false);
 
   const inputRefs = useRef([]);
@@ -71,7 +73,9 @@ export default function SendMoneyPinPage() {
           navigate(`/send-money/result/${intent.transactionId}`, { replace: true });
         } else if (intent.workflowStatus !== 'REVIEWED') {
           navigate('/send-money', { replace: true });
+          return;
         }
+        setIntentData(intent);
       })
       .catch(() => {
         toast.error('Payment session expired or unavailable');
@@ -201,9 +205,37 @@ export default function SendMoneyPinPage() {
 
       if (intent.nextStep === 'TRUST') {
         navigate(`/send-money/trust?intent=${encodeURIComponent(intent.id)}`, { replace: true });
-      } else {
-        navigate(`/send-money/confirm?intent=${encodeURIComponent(intent.id)}`, { replace: true });
+        return;
       }
+
+      if (!intent.requiresTrustVerification && intent.nextStep === 'CONFIRM') {
+        try {
+          const confirmRes = await api.post(
+            `/payments/intents/${encodeURIComponent(intent.id)}/confirm`,
+            {
+              authorizationChallenge,
+              idempotencyKey: intent.intentRef,
+            },
+            {
+              headers: { 'Idempotency-Key': intent.intentRef },
+            }
+          );
+          sessionStorage.removeItem(`sp_challenge_${intent.id}`);
+          dispatch(fetchWallet());
+          const txnId = confirmRes.data?.data?.transaction?._id;
+          if (txnId) {
+            toast.success('Payment debited successfully!');
+            navigate(`/send-money/result/${txnId}`, { replace: true });
+            return;
+          }
+        } catch (confirmErr) {
+          toast.error(confirmErr.response?.data?.message || 'Unable to auto-complete payment; review confirmation.');
+          navigate(`/send-money/confirm?intent=${encodeURIComponent(intent.id)}`, { replace: true });
+          return;
+        }
+      }
+
+      navigate(`/send-money/confirm?intent=${encodeURIComponent(intent.id)}`, { replace: true });
     } catch (err) {
       const msg = err.response?.data?.message || 'Unable to verify SmartPay transaction PIN.';
       setError(msg);
@@ -438,7 +470,13 @@ export default function SendMoneyPinPage() {
                   disabled={verifying || pinValue.length !== expectedLength}
                   className="flex-1 rounded-xl py-2.5 text-sm font-bold disabled:opacity-50"
                 >
-                  {verifying ? 'Verifying PIN...' : 'Verify PIN'}
+                  {verifying
+                    ? intentData?.deviceType === 'MOBILE' && intentData?.contactMatchVerified
+                      ? 'Verifying & Debiting...'
+                      : 'Verifying PIN...'
+                    : intentData?.deviceType === 'MOBILE' && intentData?.contactMatchVerified
+                    ? 'Verify PIN & Pay'
+                    : 'Verify PIN'}
                 </MotionButton>
               </div>
             </form>

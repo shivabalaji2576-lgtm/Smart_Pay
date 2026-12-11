@@ -198,13 +198,11 @@ async function evaluateRecipientRisk({ requesterUserId, recipientIdentifier }) {
 
   const hasMandatorySecurityRisk = Boolean(
     mandatoryBlocked ||
-      riskLevel === RISK_LEVELS.HIGH_RISK ||
       knownRisk ||
       verifiedReportsCount > 0 ||
       pendingReportsCount > 0 ||
       recentVelocityCount >= 15 ||
-      recipient?.isHighRiskFlagged ||
-      (recipient && !recipient.isVerified)
+      recipient?.isHighRiskFlagged
   );
 
   return {
