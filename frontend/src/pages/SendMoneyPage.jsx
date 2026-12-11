@@ -16,7 +16,6 @@ import {
   Phone,
   X,
   CheckCircle2,
-  UserPlus,
   Search,
   RefreshCw,
   Copy,
@@ -78,9 +77,6 @@ export default function SendMoneyPage() {
   const [googleClientIdInput, setGoogleClientIdInput] = useState(() => getSavedGoogleClientIdOverride());
   const [showSyncedPickerModal, setShowSyncedPickerModal] = useState(false);
   const [syncedSearchQuery, setSyncedSearchQuery] = useState('');
-  const [showSaveContactForm, setShowSaveContactForm] = useState(false);
-  const [newContactName, setNewContactName] = useState('');
-  const [savingContact, setSavingContact] = useState(false);
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
   const [description, setDescription] = useState(searchParams.get('note') || '');
   const [formError, setFormError] = useState('');
@@ -299,11 +295,6 @@ export default function SendMoneyPage() {
     };
   }, [liveContactCheck.normalizedPhone]);
 
-  useEffect(() => {
-    setShowSaveContactForm(false);
-    setNewContactName('');
-  }, [liveContactCheck.normalizedPhone]);
-
   async function handleSelectFromSyncedList(contactObj) {
     setSelectedContact(contactObj || null);
     setSelectedBeneficiary(null);
@@ -347,36 +338,6 @@ export default function SendMoneyPage() {
       toast.error(msg);
     } finally {
       setSyncingGoogle(false);
-    }
-  }
-
-  async function handleQuickSaveContact(e) {
-    e.preventDefault();
-    const targetPhone = liveContactCheck.normalizedPhone || recipientIdentifier.trim();
-    const cleanName = newContactName.trim();
-    if (!targetPhone || cleanName.length < 2) {
-      toast.error('Enter a contact name (min 2 characters).');
-      return;
-    }
-    setSavingContact(true);
-    try {
-      const res = await api.post('/users/beneficiaries', {
-        name: cleanName,
-        identifier: targetPhone,
-      });
-      const listRes = await api.get('/users/beneficiaries');
-      setBeneficiaries(listRes.data?.data?.beneficiaries || []);
-      setShowSaveContactForm(false);
-      setNewContactName('');
-      toast.success(
-        res.data?.data?.alreadySaved
-          ? `${cleanName} updated in your contact list.`
-          : `Saved ${cleanName} (${targetPhone}) to your contact list.`
-      );
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Unable to save contact.');
-    } finally {
-      setSavingContact(false);
     }
   }
 
@@ -652,185 +613,93 @@ export default function SendMoneyPage() {
 
             {/* Live Contact-List Check Result when a complete phone number is entered directly */}
             {liveContactCheck.isPhoneNumber && !isSelectedContactMatch && (
-              <div
-                className={`mt-2.5 space-y-2 rounded-xl border p-3 text-xs ${
-                  liveContactCheck.inAnyContactList
-                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
-                    : 'border-amber-500/35 bg-amber-500/10 text-amber-950 dark:text-amber-200'
-                }`}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    {liveContactCheck.matchedDeviceContact ? (
-                      <>
-                        <p className="flex items-center gap-1.5 font-extrabold">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span>
+              liveContactCheck.inAnyContactList ? (
+                <div className="mt-2.5 space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      {liveContactCheck.matchedDeviceContact ? (
+                        <>
+                          <p className="flex items-center gap-1.5 font-extrabold">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>
+                              {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                                ? `Found in Google Contacts: ${liveContactCheck.matchedDeviceContact.name}`
+                                : `Found in Phone Contacts: ${liveContactCheck.matchedDeviceContact.name}`}
+                            </span>
+                          </p>
+                          <p className="font-mono text-[11px] opacity-90">
+                            Number: {liveContactCheck.normalizedPhone} •{' '}
                             {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
-                              ? `Found in Google Contacts: ${liveContactCheck.matchedDeviceContact.name}`
-                              : `Found in Phone Contacts: ${liveContactCheck.matchedDeviceContact.name}`}
-                          </span>
-                        </p>
-                        <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} •{' '}
-                          {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
-                            ? 'Synced from Google Contacts'
-                            : 'Verified from phone Contact Picker'}
-                        </p>
-                      </>
-                    ) : liveContactCheck.matchedSavedContact ? (
-                      <>
-                        <p className="flex items-center gap-1.5 font-extrabold">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span>Found in Saved Contact List: {liveContactCheck.matchedSavedContact.name}</span>
-                        </p>
-                        <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} • Saved SmartPay contact
-                        </p>
-                      </>
-                    ) : liveContactCheck.matchedRecentContact ? (
-                      <>
-                        <p className="flex items-center gap-1.5 font-extrabold">
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                          <span>Found in Recent Transfers: {liveContactCheck.matchedRecentContact.name}</span>
-                        </p>
-                        <p className="font-mono text-[11px] opacity-90">
-                          Number: {liveContactCheck.normalizedPhone} • Auto-synced from previous SmartPay payments
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="flex items-center gap-1.5 font-extrabold">
-                          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                          <span>Number Not Found in Contact List</span>
-                        </p>
-                        <p className="text-[11px] opacity-90">
-                          <span className="font-mono font-semibold">{liveContactCheck.normalizedPhone}</span> was not found in{' '}
-                          {syncedContacts.length > 0
-                            ? `your ${syncedContacts.length} synced phone contact(s), ${beneficiaries.length} saved contact(s), or ${recentContacts.length} recent transfer(s).`
-                            : `your ${beneficiaries.length} saved contact(s) or ${recentContacts.length} recent transfer(s).`}
-                        </p>
-                      </>
-                    )}
+                              ? 'Synced from Google Contacts'
+                              : 'Verified from phone Contact Picker'}
+                          </p>
+                        </>
+                      ) : liveContactCheck.matchedSavedContact ? (
+                        <>
+                          <p className="flex items-center gap-1.5 font-extrabold">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>Found in Saved Contact List: {liveContactCheck.matchedSavedContact.name}</span>
+                          </p>
+                          <p className="font-mono text-[11px] opacity-90">
+                            Number: {liveContactCheck.normalizedPhone} • Saved SmartPay contact
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="flex items-center gap-1.5 font-extrabold">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            <span>Found in Recent Transfers: {liveContactCheck.matchedRecentContact.name}</span>
+                          </p>
+                          <p className="font-mono text-[11px] opacity-90">
+                            Number: {liveContactCheck.normalizedPhone} • Auto-synced from previous SmartPay payments
+                          </p>
+                        </>
+                      )}
 
-                    {resolvingTypedRecipient ? (
-                      <p className="text-[11px] opacity-75">Checking SmartPay directory...</p>
-                    ) : typedResolvedTarget ? (
-                      <p className="text-[11px] font-semibold">
-                        {typedResolvedTarget.isExternal
-                          ? `External Mobile Recipient (${typedResolvedTarget.displayName})`
-                          : `SmartPay User: ${typedResolvedTarget.displayName} (${typedResolvedTarget.identifier})`}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <span
-                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                      liveContactCheck.matchedDeviceContact
-                        ? 'bg-emerald-600 text-white'
-                        : liveContactCheck.matchedSavedContact || liveContactCheck.matchedRecentContact
-                        ? 'bg-teal-600 text-white'
-                        : 'bg-amber-600 text-white'
-                    }`}
-                  >
-                    {liveContactCheck.matchedDeviceContact
-                      ? liveContactCheck.matchedDeviceContact.source === 'google-contacts'
-                        ? 'In Google Contacts'
-                        : 'In Phone Contacts'
-                      : liveContactCheck.matchedSavedContact
-                      ? 'In Contact List'
-                      : liveContactCheck.matchedRecentContact
-                      ? 'Recent Contact'
-                      : 'Not Saved'}
-                  </span>
-                </div>
-
-                {/* Quick actions: Sync Google Contacts, Choose Contact, or Save into Contact List */}
-                {!liveContactCheck.inAnyContactList && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      disabled={syncingGoogle}
-                      onClick={() => handleSyncGoogleContacts()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 text-teal-600 dark:text-teal-400 ${syncingGoogle ? 'animate-spin' : ''}`} />
-                      <span>{syncingGoogle ? 'Syncing Google...' : 'Sync Google Contacts'}</span>
-                    </button>
-                    {deviceInfo.isMobile && contactPickerSupport.supported && (
-                      <button
-                        type="button"
-                        disabled={pickingContact}
-                        onClick={handleChooseFromContacts}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
-                      >
-                        <Contact className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                        <span>Choose Contact (Pick / Select All)</span>
-                      </button>
-                    )}
-                    {!showSaveContactForm && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const defaultName =
-                            typedResolvedTarget && !typedResolvedTarget.isExternal
-                              ? typedResolvedTarget.displayName
-                              : '';
-                          setNewContactName(defaultName || '');
-                          setShowSaveContactForm(true);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-slate-900 shadow-xs transition hover:bg-white dark:bg-zinc-800 dark:text-white"
-                      >
-                        <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Save to Contact List</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {showSaveContactForm && !liveContactCheck.inAnyContactList && (
-                  <div className="flex flex-col gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface)] p-2.5 sm:flex-row sm:items-center">
-                    <input
-                      type="text"
-                      value={newContactName}
-                      onChange={(e) => setNewContactName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleQuickSaveContact(e);
-                        }
-                      }}
-                      placeholder="Contact name (e.g. Rahul)"
-                      className="min-w-0 flex-1 rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-2.5 py-1.5 text-xs text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
-                    />
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={savingContact || newContactName.trim().length < 2}
-                        onClick={handleQuickSaveContact}
-                        className="sp-btn-primary !min-h-0 rounded-lg px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
-                      >
-                        {savingContact ? 'Saving...' : 'Save'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowSaveContactForm(false)}
-                        className="rounded-lg border border-[var(--sp-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--sp-text)]"
-                      >
-                        Cancel
-                      </button>
+                      {resolvingTypedRecipient ? (
+                        <p className="text-[11px] opacity-75">Checking SmartPay directory...</p>
+                      ) : typedResolvedTarget ? (
+                        <p className="text-[11px] font-semibold">
+                          {typedResolvedTarget.isExternal
+                            ? `External Mobile Recipient (${typedResolvedTarget.displayName})`
+                            : `SmartPay User: ${typedResolvedTarget.displayName} (${typedResolvedTarget.identifier})`}
+                        </p>
+                      ) : null}
                     </div>
-                  </div>
-                )}
 
-                {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact && (
-                  <p className="text-[11px] opacity-85">
-                    {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
-                      ? 'Matched your synced Google Contact — Trust check is skipped and money debits immediately after entering your PIN.'
-                      : 'Matched your synced phone contact — Trust check is skipped and money debits immediately after entering your PIN.'}
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        liveContactCheck.matchedDeviceContact
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-teal-600 text-white'
+                      }`}
+                    >
+                      {liveContactCheck.matchedDeviceContact
+                        ? liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                          ? 'In Google Contacts'
+                          : 'In Phone Contacts'
+                        : liveContactCheck.matchedSavedContact
+                        ? 'In Contact List'
+                        : 'Recent Contact'}
+                    </span>
+                  </div>
+
+                  {deviceInfo.isMobile && liveContactCheck.matchedDeviceContact && (
+                    <p className="text-[11px] opacity-85">
+                      {liveContactCheck.matchedDeviceContact.source === 'google-contacts'
+                        ? 'Matched your synced Google Contact — Trust check is skipped and money debits immediately after entering your PIN.'
+                        : 'Matched your synced phone contact — Trust check is skipped and money debits immediately after entering your PIN.'}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>Not Found</span>
                   </p>
-                )}
-              </div>
+                </div>
+              )
             )}
 
             {syncedContacts.length > 0 && !selectedContact && (
