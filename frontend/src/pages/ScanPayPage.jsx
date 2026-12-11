@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import jsQR from 'jsqr';
 import { BrowserQRCodeReader } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
-import { QrCode, Camera, Upload, ShieldCheck, ShieldAlert, ArrowRight, Download, SwitchCamera } from 'lucide-react';
+import { ChevronDown, ChevronUp, QrCode, Camera, Upload, ShieldCheck, ShieldAlert, ArrowRight, Download, SwitchCamera } from 'lucide-react';
 import api from '../services/api';
 import { Card, Badge } from '../components/common/UI';
 import {
@@ -17,51 +17,23 @@ import AdCarousel from '../components/ads/AdCarousel';
 import { formatDateTime } from '../utils/format';
 import { parsePaymentQrClient } from '../utils/qrParser';
 
-const PRESET_QR_TESTS = [
-  {
-    label: 'Verified Merchant (FreshMart)',
-    payload: JSON.stringify({
-      protocol: 'SMARTPAY_QR_V1',
-      destination: 'freshmart@smartpay',
-      merchantName: 'FreshMart Organics Pvt Ltd',
-      qrDestinationId: 'QR-DEST-FRESHMART-001',
-      amount: 450,
-    }),
-  },
-  {
-    label: 'PhonePe / GPay UPI QR',
-    payload: 'upi://pay?pa=teacorner@ybl&pn=Tea%20Corner&cu=INR&tn=Morning%20Chai&tr=ORD9910',
-  },
-  {
-    label: 'Swapped QR (Destination Mismatch)',
-    payload: JSON.stringify({
-      protocol: 'SMARTPAY_QR_V1',
-      destination: 'rahul3212@smartpay',
-      merchantName: 'FreshMart Organics Pvt Ltd',
-      qrDestinationId: 'QR-DEST-FRESHMART-001',
-      amount: 450,
-    }),
-  },
-  {
-    label: 'Reported Suspicious QR',
-    payload: JSON.stringify({
-      protocol: 'SMARTPAY_QR_V1',
-      destination: 'scamalert0001@smartpay',
-      merchantName: 'Lucky Cashback Claim',
-    }),
-  },
-  {
-    label: 'Unverified / Self-Made QR (Blocked)',
-    payload: JSON.stringify({
-      destination: 'custom999@fakeqr',
-      name: 'Self Created QR',
-    }),
-  },
-  {
-    label: 'Invalid / Corrupted QR',
-    payload: 'upi://pay?pn=MissingPayee',
-  },
-];
+function formatQrStatusLabel(status) {
+  switch (status) {
+    case 'VERIFIED_MERCHANT':
+      return 'Verified Merchant';
+    case 'VERIFIED_PAYMENT_QR':
+      return 'Verified Bank / UPI';
+    case 'DESTINATION_MISMATCH':
+      return 'Swapped QR Blocked';
+    case 'REPORTED_SUSPICIOUS':
+      return 'Suspicious Blocked';
+    case 'UNKNOWN_DESTINATION':
+      return 'Unverified Blocked';
+    case 'INVALID_QR':
+    default:
+      return 'Invalid / Blocked';
+  }
+}
 
 export default function ScanPayPage() {
   const navigate = useNavigate();
@@ -82,6 +54,7 @@ export default function ScanPayPage() {
   const [cameraError, setCameraError] = useState('');
   const [rawPayload, setRawPayload] = useState('');
   const [expectedMerchantName, setExpectedMerchantName] = useState('');
+  const [showManualCheck, setShowManualCheck] = useState(false);
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState([]);
   const [verifying, setVerifying] = useState(false);
@@ -141,8 +114,24 @@ export default function ScanPayPage() {
         return;
       }
 
-      // Fast client-side classification still lets backend log the verification entry cleanly
       const preCheck = parsePaymentQrClient(cleanPayload);
+      if (!preCheck.valid) {
+        const msg =
+          preCheck.errorMessage ||
+          'Unverified or self-created QR code blocked. Only verified payment QRs can be scanned.';
+        setCameraError(msg);
+        setResult({
+          status: 'INVALID_QR',
+          isVerifiedPaymentQr: false,
+          bannerTitle: 'Unverified QR Blocked',
+          warnings: [msg],
+          decoded: null,
+        });
+        toast.error(msg);
+        processingScanRef.current = false;
+        return;
+      }
+
       setVerifying(true);
       setCameraError('');
       try {
@@ -401,8 +390,18 @@ export default function ScanPayPage() {
               const prev = lastScanRef.current;
               const isDuplicateBurst = prev.payload === trimmed && Date.now() - prev.at < 4000;
               if (!isDuplicateBurst && !processingScanRef.current) {
-                processingScanRef.current = true;
                 lastScanRef.current = { payload: trimmed, at: Date.now() };
+                const clientCheck = parsePaymentQrClient(trimmed);
+                if (!clientCheck.valid) {
+                  const blockMsg =
+                    clientCheck.errorMessage ||
+                    'Unverified or non-payment QR ignored. Point camera at a verified payment QR.';
+                  setCameraStatusText('Unverified QR blocked — keep aiming at a verified payment QR');
+                  setCameraError(blockMsg);
+                  toast.error(blockMsg);
+                  return;
+                }
+                processingScanRef.current = true;
                 stopCamera();
                 setRawPayload(trimmed);
                 await startQrPaymentFlowRef.current?.(trimmed, 'CAMERA');
@@ -605,7 +604,12 @@ export default function ScanPayPage() {
         expectedMerchantName,
       });
       const verified = res.data.data;
-      if (verified?.log?.rawPayload) {
+      if (
+        verified?.isVerifiedPaymentQr &&
+        ['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(verified.status) &&
+        !verified.isSelfQr &&
+        verified?.log?.rawPayload
+      ) {
         setRawPayload(verified.log.rawPayload);
         await startQrPaymentFlow(verified.log.rawPayload, 'IMAGE_UPLOAD');
         return;
@@ -613,7 +617,11 @@ export default function ScanPayPage() {
 
       setResult(verified);
       loadHistory();
-      const errMsg = verified?.message || verified?.bannerTitle || 'Could not detect a valid QR code in that image.';
+      const errMsg =
+        verified?.message ||
+        verified?.warnings?.[0] ||
+        verified?.bannerTitle ||
+        'Unverified or invalid QR blocked. Only verified payment QRs can be scanned.';
       setCameraError(errMsg);
       toast.error(errMsg);
     } catch (err) {
@@ -637,21 +645,21 @@ export default function ScanPayPage() {
     <StaggerContainer className="space-y-5">
       <StaggerItem>
         <div>
-          <h1 className="text-xl font-extrabold text-[var(--sp-text)]">QR Shield — Verified Payment Scanner</h1>
+          <h1 className="text-xl font-extrabold text-[var(--sp-text)]">Scan &amp; Pay</h1>
           <p className="text-xs text-[var(--sp-muted)]">
-            Only verified Merchants, authorized Bank / UPI app QRs (PhonePe, GPay, Paytm, BHIM), BharatQR, and single-use SmartPay QRs are allowed — self-made and unverified QRs are blocked.
+            Scan verified Merchant, Bank Account, or UPI app QRs (PhonePe, GPay, Paytm, BHIM). Unverified &amp; self-made QRs are blocked.
           </p>
         </div>
       </StaggerItem>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <StaggerItem className="lg:col-span-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <StaggerItem className="min-w-0 lg:col-span-2">
         <Card className="space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {!cameraActive ? (
               <MotionButton
                 onClick={() => startCamera()}
-                className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
+                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
               >
                 <Camera className="h-4 w-4 shrink-0" /> <span>Scan Camera</span>
               </MotionButton>
@@ -659,18 +667,18 @@ export default function ScanPayPage() {
               <MotionButton
                 variant="ghost"
                 onClick={stopCamera}
-                className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold text-white sm:gap-2 sm:px-4 sm:text-xs"
+                className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-bold text-white sm:gap-2 sm:px-4 sm:text-xs"
                 style={{ backgroundColor: 'var(--sp-error)' }}
               >
                 Stop Camera
               </MotionButton>
             )}
-            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
+            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
               <Upload className="h-4 w-4 shrink-0" style={{ color: 'var(--sp-accent-ink)' }} />
               <span>Upload QR</span>
               <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
             </label>
-            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
+            <label className="sp-surface flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2 text-[11px] font-bold text-[var(--sp-text)] hover:border-[var(--sp-primary)] sm:gap-2 sm:px-4 sm:text-xs">
               <Camera className="h-4 w-4 shrink-0" style={{ color: 'var(--sp-primary-ink)' }} />
               <span>Camera Photo</span>
               <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="hidden" />
@@ -678,15 +686,15 @@ export default function ScanPayPage() {
             <MotionButton
               variant="secondary"
               onClick={handleGenerateMyQr}
-              className="flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
+              className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11px] font-bold sm:gap-2 sm:px-4 sm:text-xs"
             >
               <QrCode className="h-4 w-4 shrink-0" /> <span>My QR</span>
             </MotionButton>
           </div>
 
           {personalQr && (
-            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-indigo-200 bg-[var(--sp-primary-soft)] p-4 text-xs dark:border-indigo-900 dark:bg-[var(--sp-primary-soft)]">
-              <div className="relative">
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-indigo-200 bg-[var(--sp-primary-soft)] p-4 text-center text-xs dark:border-indigo-900 dark:bg-[var(--sp-primary-soft)] sm:flex-row sm:items-center sm:gap-4 sm:text-left">
+              <div className="relative shrink-0">
                 <img
                   src={personalQr.qrDataUrl}
                   alt="Personal SmartPay QR"
@@ -700,9 +708,9 @@ export default function ScanPayPage() {
                   </span>
                 )}
               </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-bold">Personal SmartPay QR Generated</p>
+              <div className="w-full min-w-0 space-y-1.5 sm:flex-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                  <p className="font-bold text-[var(--sp-text)]">Personal SmartPay QR</p>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                       personalQr.status === 'INVALIDATED'
@@ -723,11 +731,11 @@ export default function ScanPayPage() {
                     Share this QR for others to pay you — scanning your own QR is blocked.
                   </p>
                 )}
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap justify-center gap-2 pt-1 sm:justify-start">
                   <a
                     href={personalQr.qrDataUrl}
                     download="smartpay-qr.png"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-1 text-[11px] font-bold text-[var(--sp-text)]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface)] px-3 py-1.5 text-[11px] font-bold text-[var(--sp-text)]"
                   >
                     <Download className="h-3 w-3" />
                     Download PNG
@@ -782,66 +790,67 @@ export default function ScanPayPage() {
               </div>
             </div>
           ) : (
-            <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[var(--sp-border)] bg-slate-950/90 text-white">
+            <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden rounded-2xl border border-[var(--sp-border)] bg-slate-950/90 px-4 text-center text-white">
               <QrScannerOverlay />
-              <QrCode className="h-12 w-12 opacity-75" style={{ color: 'var(--sp-accent)' }} />
-              <p className="mt-2 text-xs font-semibold text-white/90">
-                QR Shield Active Scanner Frame
+              <QrCode className="h-11 w-11 opacity-80" style={{ color: 'var(--sp-accent)' }} />
+              <p className="mt-2 text-xs font-bold text-white/95">
+                Verified Payment QR Scanner
               </p>
-              <p className="mt-0.5 text-[11px] text-white/65">
-                Start camera, upload an image, or test a preset below
+              <p className="mt-0.5 text-[11px] text-white/70">
+                Tap Scan Camera or Upload QR to scan a verified payment code
               </p>
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold">
-              Expected Store / Merchant Name (Optional — checks for sticker replacement)
-            </label>
-            <input
-              type="text"
-              value={expectedMerchantName}
-              onChange={(e) => setExpectedMerchantName(e.target.value)}
-              placeholder="e.g. FreshMart Organics Pvt Ltd"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
-            />
+          {/* Optional Collapsible Manual QR Payload Checker */}
+          <div className="rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)]">
+            <button
+              type="button"
+              onClick={() => setShowManualCheck((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-bold text-[var(--sp-text)]"
+            >
+              <span>Manual QR Payload Check (Optional)</span>
+              {showManualCheck ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-[var(--sp-muted)]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--sp-muted)]" />
+              )}
+            </button>
+            {showManualCheck && (
+              <div className="space-y-3 border-t border-[var(--sp-border)] p-3.5">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">
+                    Expected Store / Merchant Name (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={expectedMerchantName}
+                    onChange={(e) => setExpectedMerchantName(e.target.value)}
+                    placeholder="e.g. FreshMart Organics Pvt Ltd"
+                    className="w-full rounded-xl border border-slate-200 bg-[var(--sp-surface)] px-3 py-2 text-sm dark:border-slate-700"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold">QR Payload String</label>
+                  <textarea
+                    rows={2}
+                    value={rawPayload}
+                    onChange={(e) => setRawPayload(e.target.value)}
+                    placeholder="Paste verified upi://pay?pa=... or SmartPay QR JSON"
+                    className="w-full rounded-xl border border-slate-200 bg-[var(--sp-surface)] p-2.5 font-mono text-xs dark:border-slate-700"
+                  />
+                </div>
+                <MotionButton
+                  onClick={() => verifyPayload()}
+                  disabled={verifying}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl py-2 text-xs font-bold disabled:opacity-60"
+                >
+                  <QrCode className="h-4 w-4" />
+                  {verifying ? 'Verifying with QR Shield...' : 'Verify QR Destination'}
+                </MotionButton>
+              </div>
+            )}
           </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold">QR Payload (Decoded or Test String)</label>
-            <textarea
-              rows={3}
-              value={rawPayload}
-              onChange={(e) => setRawPayload(e.target.value)}
-              placeholder='Paste SmartPay QR JSON or upi://pay?pa=...'
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs dark:border-slate-700 dark:bg-slate-900"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {PRESET_QR_TESTS.map((t) => (
-              <button
-                key={t.label}
-                type="button"
-                onClick={() => {
-                  setRawPayload(t.payload);
-                  verifyPayload(t.payload, 'MANUAL_PAYLOAD');
-                }}
-                className="rounded-lg bg-[var(--sp-primary-soft)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--sp-primary-ink)] hover:bg-[var(--sp-primary-soft)] dark:bg-[var(--sp-primary-soft)] dark:text-indigo-200"
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <MotionButton
-            onClick={() => verifyPayload()}
-            disabled={verifying}
-            className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold disabled:opacity-60"
-          >
-            <QrCode className="h-4 w-4" />
-            {verifying ? 'Verifying with QR Shield...' : 'Verify QR Destination'}
-          </MotionButton>
 
           {result && (
             <div
@@ -853,18 +862,18 @@ export default function ScanPayPage() {
                   : 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-2">
                   {['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(result.status) &&
                   result.isVerifiedPaymentQr !== false &&
                   !result.isSelfQr ? (
-                    <ShieldCheck className="h-5 w-5 text-[var(--sp-success-ink)]" />
+                    <ShieldCheck className="h-5 w-5 shrink-0 text-[var(--sp-success-ink)]" />
                   ) : (
-                    <ShieldAlert className="h-5 w-5 text-[var(--sp-error-ink)]" />
+                    <ShieldAlert className="h-5 w-5 shrink-0 text-[var(--sp-error-ink)]" />
                   )}
-                  <h3 className="text-sm font-extrabold">{result.bannerTitle}</h3>
+                  <h3 className="min-w-0 break-words text-sm font-extrabold">{result.bannerTitle}</h3>
                 </div>
-                <Badge status={result.status}>{result.status}</Badge>
+                <Badge status={result.status}>{formatQrStatusLabel(result.status)}</Badge>
               </div>
 
               {result.decoded && (
@@ -910,25 +919,30 @@ export default function ScanPayPage() {
         </Card>
         </StaggerItem>
 
-        <StaggerItem>
+        <StaggerItem className="min-w-0">
         <Card>
           <h3 className="text-sm font-bold">Recent QR Shield Checks</h3>
           <div className="mt-3 space-y-2.5">
             {history.length === 0 ? (
               <p className="text-xs text-[var(--sp-muted)]">No QR scans recorded yet.</p>
             ) : (
-              history.slice(0, 8).map((item) => (
+              history.slice(0, 6).map((item) => (
                 <div
                   key={item._id}
-                  className="rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/60"
+                  className="space-y-1 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-800/60"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold">
-                      {item.decodedDestination || 'Invalid Payload'}
+                  <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                    <span className="min-w-0 break-all font-semibold text-[var(--sp-text)]">
+                      {item.claimedMerchantName || item.decodedDestination || 'Invalid Payload'}
                     </span>
-                    <Badge status={item.status}>{item.status}</Badge>
+                    <Badge status={item.status}>{formatQrStatusLabel(item.status)}</Badge>
                   </div>
-                  <p className="mt-1 text-[10px] text-[var(--sp-muted)]">{formatDateTime(item.createdAt)}</p>
+                  {item.claimedMerchantName && item.decodedDestination && (
+                    <p className="break-all font-mono text-[10px] text-[var(--sp-muted)]">
+                      {item.decodedDestination}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-[var(--sp-muted)]">{formatDateTime(item.createdAt)}</p>
                 </div>
               ))
             )}

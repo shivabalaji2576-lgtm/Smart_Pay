@@ -94,6 +94,7 @@ describe('QR Scanner Decoding, Standard UPI Parsing & End-to-End QR Payment Flow
       JSON.stringify({ destination: 'priya3211@smartpay', name: 'Self Crafted' }),
       JSON.stringify({ protocol: 'SMARTPAY_QR_V1', destination: 'priya3211@smartpay', name: 'Forged' }),
       'upi://pay?pa=scammer@fakehandle&pn=Fake%20Merchant',
+      'upi://pay?pa=barefake@ybl',
       'upi://pay?pa=nonexistent999@smartpay&pn=Ghost',
     ];
     for (const rawPayload of rejectedPayloads) {

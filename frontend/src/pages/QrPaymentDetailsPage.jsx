@@ -163,20 +163,22 @@ export default function QrPaymentDetailsPage() {
 
         {/* Recipient Summary Card */}
         <div className="sp-glass-teal-card relative overflow-hidden rounded-2xl p-4 text-white">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-base font-extrabold text-white backdrop-blur-sm">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs uppercase tracking-wider text-teal-100/90">Paying to</p>
-                <p className="truncate text-base font-extrabold text-white">{intent.recipientName}</p>
+                <p className="text-[11px] uppercase tracking-wider text-teal-100/90">Paying to</p>
+                <p className="break-words text-base font-extrabold leading-snug text-white">
+                  {intent.recipientName}
+                </p>
                 <p className="break-all font-mono text-xs text-teal-100">
                   {qrMeta.pa || intent.recipientIdentifier}
                 </p>
               </div>
             </div>
-            <div>
+            <div className="self-start sm:shrink-0">
               {intent.isVerifiedMerchant ? (
                 <Badge tone="success">Verified Merchant</Badge>
               ) : intent.isExternalRecipient ? (
@@ -281,7 +283,7 @@ export default function QrPaymentDetailsPage() {
           </div>
 
           {/* Wallet Balance & Payment Method */}
-          <div className="sp-glass-summary flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3 text-xs">
+          <div className="sp-glass-summary flex flex-col gap-1.5 rounded-2xl px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
             <span className="flex items-center gap-1.5 text-[var(--sp-muted)] dark:text-slate-300">
               <Wallet className="h-4 w-4 text-teal-600 dark:text-teal-400" />
               Available SmartPay Balance:

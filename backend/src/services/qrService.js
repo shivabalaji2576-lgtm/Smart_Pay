@@ -203,8 +203,22 @@ function extractUpiFieldsFromUrl(url, scheme = 'upi') {
   const tn = (getParamCI(url.searchParams, ['tn', 'note']) || '').trim();
   const tr = (getParamCI(url.searchParams, ['tr', 'ref']) || '').trim();
   const mc = (getParamCI(url.searchParams, ['mc']) || '').trim();
+  const mode = (getParamCI(url.searchParams, ['mode']) || '').trim();
+  const aid = (getParamCI(url.searchParams, ['aid']) || '').trim();
+  const orgId = (getParamCI(url.searchParams, ['orgid']) || '').trim();
+  const sign = (getParamCI(url.searchParams, ['sign']) || '').trim();
   const qrToken = getParamCI(url.searchParams, ['qrToken']) ? getParamCI(url.searchParams, ['qrToken']).trim() : null;
-  const hasCentralSig = Boolean(getParamCI(url.searchParams, ['sign', 'orgid', 'mc']));
+  const hasCentralSig = Boolean(sign || orgId || mc);
+  const hasPaymentQrMetadata = Boolean(pn || mc || mode || aid || orgId || sign || tr || qrToken);
+
+  if (!hasPaymentQrMetadata) {
+    return {
+      valid: false,
+      errorCode: 'UNVERIFIED_QR',
+      reason:
+        'Unverified or self-created QR code blocked. Only verified Merchant, Bank Account, PhonePe, GPay, Paytm, BHIM, or BharatQR payment QRs are allowed.',
+    };
+  }
 
   return {
     valid: true,

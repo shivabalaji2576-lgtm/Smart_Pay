@@ -139,7 +139,7 @@ export function Badge({ children, tone, status }) {
         color: active.color,
         borderColor: active.borderColor,
       }}
-      className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+      className="inline-flex max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold sm:px-2.5 sm:text-xs"
     >
       <span
         aria-hidden="true"

@@ -225,20 +225,20 @@ export default function QrPaymentResultPage() {
             </div>
           )}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Date & Time</span>
-            <span className="font-semibold text-[var(--sp-text)] dark:text-white">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Date & Time</span>
+            <span className="min-w-0 text-right font-semibold text-[var(--sp-text)] dark:text-white">
               {formatDateTime(transaction?.createdAt || intent.updatedAt)}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Payment Method</span>
-            <span className="font-semibold text-[var(--sp-text)] dark:text-white">
+          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Payment Method</span>
+            <span className="min-w-0 break-words font-semibold text-[var(--sp-text)] dark:text-white sm:text-right">
               {resolveQrMethodLabel(intent, transaction)}
             </span>
           </div>
           {walletBalance !== null && (
             <div className="flex items-center justify-between gap-2 border-t border-[var(--sp-border)] pt-2">
-              <span className="text-[var(--sp-muted)] dark:text-slate-300">
+              <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">
                 Updated Wallet Balance
               </span>
               <span className="font-extrabold text-teal-700 dark:text-teal-300">

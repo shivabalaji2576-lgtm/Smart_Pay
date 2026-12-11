@@ -180,11 +180,11 @@ export default function QrPaymentPinPage() {
 
       <Card variant="glass" animateIn className="space-y-5">
         {/* Payment Header Bar */}
-        <div className="sp-glass-teal-card flex items-center justify-between rounded-2xl px-4 py-3 text-white">
-          <div className="min-w-0">
+        <div className="sp-glass-teal-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-white">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] uppercase tracking-wider text-teal-100">Sending to</p>
-            <p className="truncate text-sm font-bold">{intent.recipientName}</p>
-            <p className="truncate font-mono text-[11px] text-teal-100">
+            <p className="break-words text-sm font-bold leading-snug">{intent.recipientName}</p>
+            <p className="break-all font-mono text-[11px] text-teal-100">
               {intent.recipientIdentifier}
             </p>
           </div>

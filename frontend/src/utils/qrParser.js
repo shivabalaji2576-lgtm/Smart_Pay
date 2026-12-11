@@ -174,17 +174,34 @@ function extractUpiUrlFields(url, scheme = 'upi') {
 
   const cuRaw = (getParamCI(url.searchParams, ['cu', 'currency']) || 'INR').trim().toUpperCase();
   const cu = /^[A-Z]{3}$/.test(cuRaw) ? cuRaw : 'INR';
+  const pn = (getParamCI(url.searchParams, ['pn', 'name']) || '').trim();
+  const tn = (getParamCI(url.searchParams, ['tn', 'note']) || '').trim();
+  const tr = (getParamCI(url.searchParams, ['tr', 'ref']) || '').trim();
+  const mc = (getParamCI(url.searchParams, ['mc']) || '').trim();
+  const mode = (getParamCI(url.searchParams, ['mode']) || '').trim();
+  const aid = (getParamCI(url.searchParams, ['aid']) || '').trim();
+  const orgId = (getParamCI(url.searchParams, ['orgid']) || '').trim();
+  const sign = (getParamCI(url.searchParams, ['sign']) || '').trim();
+
+  if (!pn && !mc && !mode && !aid && !orgId && !sign && !tr) {
+    return {
+      valid: false,
+      errorCode: 'UNVERIFIED_QR',
+      errorMessage:
+        'Unverified or self-created QR code blocked. Only verified Bank, UPI app (PhonePe, GPay, Paytm, BHIM), BharatQR, or SmartPay payment QRs are allowed.',
+    };
+  }
 
   return {
     valid: true,
     pa,
-    pn: (getParamCI(url.searchParams, ['pn', 'name']) || '').trim(),
+    pn,
     am: amount,
     isFixedAmount: Boolean(amount && amount > 0),
     cu,
-    tn: (getParamCI(url.searchParams, ['tn', 'note']) || '').trim(),
-    tr: (getParamCI(url.searchParams, ['tr', 'ref']) || '').trim(),
-    mc: (getParamCI(url.searchParams, ['mc']) || '').trim(),
+    tn,
+    tr,
+    mc,
     scheme,
   };
 }

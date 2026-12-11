@@ -119,10 +119,10 @@ export default function SendMoneyConfirmPage() {
   }
 
   const authStatusText = intent.requiresTrustVerification
-    ? 'PIN Verified & Recipient Trust Reviewed'
+    ? 'PIN & Trust Verified'
     : intent.deviceType === 'MOBILE' && intent.contactMatchVerified
-    ? 'PIN Verified (Phone Contact Matched)'
-    : 'PIN Verified (Saved Trusted Recipient)';
+    ? 'PIN Verified (Synced Contact)'
+    : 'PIN Verified (Saved Contact)';
 
   return (
     <CheckoutStage>
@@ -179,10 +179,10 @@ export default function SendMoneyConfirmPage() {
             <span className="text-[var(--sp-muted)]">Payment Description</span>
             <span className="text-right font-medium">{intent.description || '—'}</span>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-700">
-            <span className="text-[var(--sp-muted)]">Payment Authorization Status</span>
+          <div className="flex flex-col items-start gap-1.5 border-t border-slate-200 pt-2.5 dark:border-slate-700 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <span className="shrink-0 text-[var(--sp-muted)]">Authorization Status</span>
             <Badge tone="success">
-              <ShieldCheck className="mr-1 h-3 w-3" />
+              <ShieldCheck className="mr-1 h-3 w-3 shrink-0" />
               {authStatusText}
             </Badge>
           </div>

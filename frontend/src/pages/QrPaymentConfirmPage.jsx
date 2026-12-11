@@ -178,8 +178,8 @@ export default function QrPaymentConfirmPage() {
         </div>
 
         {/* Highlight Amount Card */}
-        <div className="sp-glass-teal-card rounded-2xl p-5 text-white">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="sp-glass-teal-card rounded-2xl p-4 sm:p-5 text-white">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[11px] uppercase tracking-wider text-teal-100/90">Total Payable</p>
               <p className="mt-0.5 text-3xl font-extrabold tracking-tight">
@@ -188,7 +188,7 @@ export default function QrPaymentConfirmPage() {
             </div>
             <div className="min-w-0 text-left sm:text-right">
               <p className="text-[11px] uppercase tracking-wider text-teal-100/90">To Recipient</p>
-              <p className="truncate text-base font-extrabold">{intent.recipientName}</p>
+              <p className="break-words text-base font-extrabold leading-snug">{intent.recipientName}</p>
               <p className="break-all font-mono text-xs text-teal-100">{intent.recipientIdentifier}</p>
             </div>
           </div>
@@ -196,11 +196,11 @@ export default function QrPaymentConfirmPage() {
 
         {/* Detailed Breakdown */}
         <div className="sp-glass-summary space-y-2.5 rounded-2xl p-4 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Payment Method</span>
+          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Payment Method</span>
             <span className="inline-flex items-center gap-1 font-bold text-[var(--sp-text)] dark:text-white">
-              <BadgeCheck className="h-3.5 w-3.5 text-emerald-500" />
-              {resolveQrMethodLabel(intent)}
+              <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              <span>{resolveQrMethodLabel(intent)}</span>
             </span>
           </div>
           {qrMeta.tr && (
@@ -219,14 +219,14 @@ export default function QrPaymentConfirmPage() {
           </div>
           {intent.description && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[var(--sp-muted)] dark:text-slate-300">Note</span>
-              <span className="font-semibold text-[var(--sp-text)] dark:text-white">
+              <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Note</span>
+              <span className="min-w-0 break-words text-right font-semibold text-[var(--sp-text)] dark:text-white">
                 {intent.description}
               </span>
             </div>
           )}
           <div className="flex items-center justify-between gap-2 border-t border-[var(--sp-border)] pt-2">
-            <span className="flex items-center gap-1 text-[var(--sp-muted)] dark:text-slate-300">
+            <span className="flex shrink-0 items-center gap-1 text-[var(--sp-muted)] dark:text-slate-300">
               <Wallet className="h-3.5 w-3.5" /> Wallet Balance
             </span>
             <span className="font-semibold text-[var(--sp-text)] dark:text-white">
@@ -234,17 +234,17 @@ export default function QrPaymentConfirmPage() {
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--sp-muted)] dark:text-slate-300">Balance After Pay</span>
+            <span className="shrink-0 text-[var(--sp-muted)] dark:text-slate-300">Balance After Pay</span>
             <span className="font-extrabold text-teal-700 dark:text-teal-300">
               {formatINR(intent.estimatedBalanceAfter)}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3.5 py-2.5 text-[11px] text-[var(--sp-text)] dark:text-slate-200">
+        <div className="flex flex-col items-start gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3.5 py-2.5 text-[11px] text-[var(--sp-text)] dark:text-slate-200 sm:flex-row sm:items-center sm:justify-between">
           <span className="flex items-center gap-1.5 font-semibold">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-            Educational Simulation Only — Real bank accounts are never debited.
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+            <span>Educational Simulation Only — Real bank accounts are never debited.</span>
           </span>
           <Badge tone={intent.isVerifiedMerchant ? 'success' : 'neutral'}>
             {intent.isVerifiedMerchant ? 'Verified Merchant' : intent.isExternalRecipient ? 'Simulated External UPI' : 'SmartPay Internal'}
