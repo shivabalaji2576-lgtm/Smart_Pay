@@ -93,7 +93,7 @@ function createRateLimiter({ windowMs, max, code, message }) {
 
 const apiRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: env.nodeEnv === 'test' ? 2000 : 300,
+  max: env.nodeEnv === 'test' ? 2000 : 600,
   code: 'RATE_LIMIT_EXCEEDED',
   message: 'Too many requests. Please try again later.',
 });

@@ -4,7 +4,7 @@
   "description": "SmartPay simulated digital payments backend aligned with Backend Development Fundamentals",
   "main": "src/server.js",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "start": "node src/server.js",

@@ -57,7 +57,11 @@ async function startServer() {
       );
     }
 
-    initSqliteDatabase();
+    try {
+      initSqliteDatabase();
+    } catch (sqliteErr) {
+      logger.warn('SQLite initialization skipped on this runtime', { error: sqliteErr.message });
+    }
     await connectDB();
 
     if (env.useMemoryDb || env.autoSeedIfEmpty) {

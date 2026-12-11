@@ -446,6 +446,14 @@ export default function ScanPayPage() {
     };
   }, [cameraActive, stopCamera]);
 
+  function isFrontCameraLabel(label = '') {
+    return /(front|user|selfie|facetime)/i.test(String(label || ''));
+  }
+
+  function isBackCameraLabel(label = '') {
+    return /(back|rear|environment|world)/i.test(String(label || ''));
+  }
+
   async function startCamera(explicitDeviceId = '') {
     setCameraError('');
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -467,13 +475,13 @@ export default function ScanPayPage() {
       processingScanRef.current = false;
       lastScanRef.current = { payload: '', at: 0 };
 
-      // Request camera permission cleanly FIRST before enumerating labeled devices
+      // Strictly request rear/back camera (environment facingMode) first — never front camera
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: explicitDeviceId
             ? { deviceId: { exact: explicitDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-            : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            : { facingMode: { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
       } catch (constraintErr) {
@@ -481,57 +489,95 @@ export default function ScanPayPage() {
           constraintErr?.name === 'OverconstrainedError' ||
           constraintErr?.name === 'ConstraintNotSatisfiedError'
         ) {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          }).catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
         } else {
           throw constraintErr;
         }
       }
 
-      const activeTrack = stream.getVideoTracks()[0];
-      const activeSettings = activeTrack?.getSettings?.() || {};
-      const activeId = activeSettings.deviceId || explicitDeviceId;
-      if (activeId) setSelectedDeviceId(activeId);
+      let activeTrack = stream.getVideoTracks()[0];
+      let activeSettings = activeTrack?.getSettings?.() || {};
+      let activeId = activeSettings.deviceId || explicitDeviceId;
 
-      // Enumerate all cameras now that permission is granted (never unnecessarily reopen if already rear camera)
+      // Enumerate devices once permission is granted and reject any front/selfie camera
       try {
         const refreshed = await navigator.mediaDevices.enumerateDevices();
         const cams = refreshed.filter((d) => d.kind === 'videoinput');
-        setVideoDevices(cams);
-        const alreadyEnvironment =
-          activeSettings.facingMode === 'environment' ||
-          /back|rear|environment/i.test(activeTrack?.label || '');
-        if (!explicitDeviceId && !alreadyEnvironment && cams.length > 1) {
-          const backCam = cams.find((c) => /back|rear|environment/i.test(c.label));
-          if (backCam && backCam.deviceId && backCam.deviceId !== activeId) {
+        const backCams = cams.filter(
+          (c) => isBackCameraLabel(c.label) && !isFrontCameraLabel(c.label)
+        );
+        const nonFrontCams = cams.filter((c) => !isFrontCameraLabel(c.label));
+        const allowedRearCams = backCams.length > 0 ? backCams : nonFrontCams;
+        setVideoDevices(allowedRearCams);
+
+        const activeIsFront =
+          activeSettings.facingMode === 'user' ||
+          isFrontCameraLabel(activeTrack?.label);
+
+        if (activeIsFront) {
+          const replacement =
+            backCams.find((c) => c.deviceId && c.deviceId !== activeId) ||
+            nonFrontCams.find((c) => c.deviceId && c.deviceId !== activeId);
+
+          stream.getTracks().forEach((t) => t.stop());
+
+          if (!replacement?.deviceId) {
+            const frontBlockedMsg =
+              'Front camera is disabled for QR scanning. Only the rear/back camera can scan QRs — or upload a QR image below.';
+            setCameraError(frontBlockedMsg);
+            toast.error(frontBlockedMsg);
+            return;
+          }
+
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: replacement.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false,
+          });
+          activeTrack = stream.getVideoTracks()[0];
+          activeSettings = activeTrack?.getSettings?.() || {};
+          activeId = activeSettings.deviceId || replacement.deviceId;
+        } else if (!explicitDeviceId && activeSettings.facingMode !== 'environment' && backCams.length > 0) {
+          const preferredBack = backCams[0];
+          if (preferredBack?.deviceId && preferredBack.deviceId !== activeId) {
             stream.getTracks().forEach((t) => t.stop());
-            try {
-              stream = await navigator.mediaDevices.getUserMedia({
-                video: { deviceId: { exact: backCam.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
-                audio: false,
-              });
-              setSelectedDeviceId(backCam.deviceId);
-            } catch {
-              stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-            }
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { deviceId: { exact: preferredBack.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: false,
+            });
+            activeTrack = stream.getVideoTracks()[0];
+            activeSettings = activeTrack?.getSettings?.() || {};
+            activeId = activeSettings.deviceId || preferredBack.deviceId;
           }
         }
       } catch {
-        // Ignore device enumeration errors
+        // Ignore device enumeration errors if track is already environment-facing
+        if (activeSettings.facingMode === 'user' || isFrontCameraLabel(activeTrack?.label)) {
+          stream.getTracks().forEach((t) => t.stop());
+          const frontBlockedMsg =
+            'Front camera is disabled for QR scanning. Please allow back/rear camera access or upload a QR image.';
+          setCameraError(frontBlockedMsg);
+          toast.error(frontBlockedMsg);
+          return;
+        }
       }
 
+      if (activeId) setSelectedDeviceId(activeId);
       streamRef.current = stream;
-      setCameraStatusText('Starting camera...');
+      setCameraStatusText('Starting back camera...');
       setCameraActive(true);
     } catch (err) {
       let msg =
-        'Camera permission denied or unavailable. Please upload a QR image instead.';
+        'Back camera permission denied or unavailable. Please upload a QR image instead.';
       if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
         msg =
-          'Camera permission denied. Please allow camera access in browser settings or upload a QR image below.';
+          'Camera permission denied. Allow rear camera access in browser settings or upload a QR image below.';
       } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
-        msg = 'No camera device detected. Connect a camera or upload a QR image below.';
+        msg = 'No rear/back camera device detected. Please upload a QR image below.';
       } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
-        msg = 'Camera is currently in use by another app. Close other video apps and try again.';
+        msg = 'Back camera is currently in use by another app. Close other camera apps and try again.';
       }
       setCameraError(msg);
       toast.error(msg);
@@ -539,9 +585,10 @@ export default function ScanPayPage() {
   }
 
   function handleSwitchCamera() {
-    if (videoDevices.length < 2) return;
-    const idx = videoDevices.findIndex((d) => d.deviceId === selectedDeviceId);
-    const next = videoDevices[(idx + 1) % videoDevices.length];
+    const rearOnly = videoDevices.filter((d) => !isFrontCameraLabel(d.label));
+    if (rearOnly.length < 2) return;
+    const idx = rearOnly.findIndex((d) => d.deviceId === selectedDeviceId);
+    const next = rearOnly[(idx + 1) % rearOnly.length];
     if (next?.deviceId) {
       startCamera(next.deviceId);
     }

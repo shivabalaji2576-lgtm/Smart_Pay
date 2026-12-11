@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { DatabaseSync } = require('node:sqlite');
 const env = require('./env');
 
 /**
@@ -9,6 +8,14 @@ const env = require('./env');
  * parameterized SQL queries, JOIN queries, and full CRUD helpers using Node's built-in node:sqlite.
  */
 let sqliteDb = null;
+
+function loadSqliteModule() {
+  try {
+    return require('node:sqlite');
+  } catch {
+    return null;
+  }
+}
 
 function resolveDbLocation() {
   if (env.nodeEnv === 'test' && !process.env.SQLITE_TEST_FILE) {
@@ -25,8 +32,13 @@ function initSqliteDatabase(customPath = null) {
     return sqliteDb;
   }
 
+  const sqliteMod = loadSqliteModule();
+  if (!sqliteMod || !sqliteMod.DatabaseSync) {
+    throw new Error('Built-in node:sqlite requires Node.js v22.5.0 or newer.');
+  }
+
   const dbLocation = customPath || resolveDbLocation();
-  sqliteDb = new DatabaseSync(dbLocation);
+  sqliteDb = new sqliteMod.DatabaseSync(dbLocation);
 
   sqliteDb.exec(`
     PRAGMA foreign_keys = ON;
@@ -103,41 +115,53 @@ function syncUserAndWalletToSqlite({
   currency = 'INR',
 }) {
   if (!mongoId || !smartPayId) return null;
-  const db = getSqliteDb();
-  const nowIso = new Date().toISOString();
+  try {
+    const db = getSqliteDb();
+    const nowIso = new Date().toISOString();
+    const cleanMongoId = String(mongoId);
+    const cleanSmartPayId = String(smartPayId).toLowerCase();
 
-  db.prepare(
-    `INSERT INTO sql_users (mongo_id, full_name, email, mobile, smart_pay_id, role, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(mongo_id) DO UPDATE SET
-       full_name = excluded.full_name,
-       email = excluded.email,
-       mobile = excluded.mobile,
-       smart_pay_id = excluded.smart_pay_id,
-       role = excluded.role`
-  ).run(
-    String(mongoId),
-    String(fullName || 'SmartPay User'),
-    String(email || '').toLowerCase(),
-    String(mobile || ''),
-    String(smartPayId).toLowerCase(),
-    String(role || 'CUSTOMER'),
-    nowIso
-  );
+    // Remove any stale row holding the same smart_pay_id for a previous Mongo _id (e.g. after force re-seed)
+    db.prepare('DELETE FROM sql_users WHERE smart_pay_id = ? AND mongo_id != ?').run(
+      cleanSmartPayId,
+      cleanMongoId
+    );
 
-  const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(String(mongoId));
-  if (!userRow) return null;
+    db.prepare(
+      `INSERT INTO sql_users (mongo_id, full_name, email, mobile, smart_pay_id, role, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(mongo_id) DO UPDATE SET
+         full_name = excluded.full_name,
+         email = excluded.email,
+         mobile = excluded.mobile,
+         smart_pay_id = excluded.smart_pay_id,
+         role = excluded.role`
+    ).run(
+      cleanMongoId,
+      String(fullName || 'SmartPay User'),
+      String(email || '').toLowerCase(),
+      String(mobile || ''),
+      cleanSmartPayId,
+      String(role || 'CUSTOMER'),
+      nowIso
+    );
 
-  db.prepare(
-    `INSERT INTO sql_wallets (user_id, balance, currency, updated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET
-       balance = excluded.balance,
-       currency = excluded.currency,
-       updated_at = excluded.updated_at`
-  ).run(userRow.id, Math.max(0, Number(balance) || 0), String(currency || 'INR'), nowIso);
+    const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(cleanMongoId);
+    if (!userRow) return null;
 
-  return { sqlUserId: userRow.id };
+    db.prepare(
+      `INSERT INTO sql_wallets (user_id, balance, currency, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         balance = excluded.balance,
+         currency = excluded.currency,
+         updated_at = excluded.updated_at`
+    ).run(userRow.id, Math.max(0, Number(balance) || 0), String(currency || 'INR'), nowIso);
+
+    return { sqlUserId: userRow.id };
+  } catch {
+    return null;
+  }
 }
 
 function recordSqlTransaction({
@@ -155,28 +179,31 @@ function recordSqlTransaction({
   const cleanAmount = Number(amount);
   if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) return null;
 
-  const db = getSqliteDb();
-  const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(String(userMongoId));
-  if (!userRow) return null;
+  try {
+    const db = getSqliteDb();
+    const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(String(userMongoId));
+    if (!userRow) return null;
 
-  const stmt = db.prepare(
-    `INSERT OR IGNORE INTO sql_transactions
-     (reference_id, user_id, amount, direction, category, status, recipient_name, description, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  );
-  stmt.run(
-    String(referenceId),
-    userRow.id,
-    cleanAmount,
-    direction === 'CREDIT' ? 'CREDIT' : 'DEBIT',
-    String(category || 'TRANSFER'),
-    String(status || 'SUCCESS'),
-    String(recipientName || ''),
-    String(description || ''),
-    createdAt ? new Date(createdAt).toISOString() : new Date().toISOString()
-  );
+    db.prepare(
+      `INSERT OR IGNORE INTO sql_transactions
+       (reference_id, user_id, amount, direction, category, status, recipient_name, description, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      String(referenceId),
+      userRow.id,
+      cleanAmount,
+      direction === 'CREDIT' ? 'CREDIT' : 'DEBIT',
+      String(category || 'TRANSFER'),
+      String(status || 'SUCCESS'),
+      String(recipientName || ''),
+      String(description || ''),
+      createdAt ? new Date(createdAt).toISOString() : new Date().toISOString()
+    );
 
-  return { referenceId };
+    return { referenceId };
+  } catch {
+    return null;
+  }
 }
 
 function recordSqlAuditLog({
@@ -188,27 +215,31 @@ function recordSqlAuditLog({
   status = 'SUCCESS',
 }) {
   if (!action) return null;
-  const db = getSqliteDb();
-  let actorSqlId = null;
-  if (actorMongoId) {
-    const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(String(actorMongoId));
-    actorSqlId = userRow ? userRow.id : null;
+  try {
+    const db = getSqliteDb();
+    let actorSqlId = null;
+    if (actorMongoId) {
+      const userRow = db.prepare('SELECT id FROM sql_users WHERE mongo_id = ?').get(String(actorMongoId));
+      actorSqlId = userRow ? userRow.id : null;
+    }
+
+    const info = db.prepare(
+      `INSERT INTO sql_audit_logs (actor_user_id, actor_role, action, target_type, target_id, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      actorSqlId,
+      String(actorRole || 'SYSTEM'),
+      String(action),
+      String(targetType || ''),
+      String(targetId || ''),
+      String(status || 'SUCCESS'),
+      new Date().toISOString()
+    );
+
+    return { id: Number(info.lastInsertRowid) };
+  } catch {
+    return null;
   }
-
-  const info = db.prepare(
-    `INSERT INTO sql_audit_logs (actor_user_id, actor_role, action, target_type, target_id, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    actorSqlId,
-    String(actorRole || 'SYSTEM'),
-    String(action),
-    String(targetType || ''),
-    String(targetId || ''),
-    String(status || 'SUCCESS'),
-    new Date().toISOString()
-  );
-
-  return { id: Number(info.lastInsertRowid) };
 }
 
 function getJoinedUserWalletSummary(userMongoId) {
