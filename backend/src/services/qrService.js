@@ -1,13 +1,6 @@
 const QRCode = require('qrcode');
 const jsQR = require('jsqr');
 const { Jimp } = require('jimp');
-const {
-  RGBLuminanceSource,
-  BinaryBitmap,
-  HybridBinarizer,
-  QRCodeReader,
-  DecodeHintType,
-} = require('@zxing/library');
 const User = require('../models/User');
 const { Merchant } = require('../models/Merchant');
 const { QrVerificationLog, KnownRiskIdentifier, FraudReport, GeneratedQr } = require('../models/FraudAndQr');
@@ -19,6 +12,7 @@ const {
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateReference } = require('../utils/helpers');
+const { decodeBase64ToBuffer } = require('../utils/fileStorage');
 const { createAndDispatchNotification } = require('./notificationService');
 const { emitToUser } = require('../sockets/socketManager');
 
@@ -414,38 +408,14 @@ function tryDecodeBitmapWithEngines(width, height, rgbaData) {
   const jsQrHit = jsQR(new Uint8ClampedArray(rgbaData), width, height, {
     inversionAttempts: 'attemptBoth',
   });
-  if (jsQrHit && jsQrHit.data) {
-    return jsQrHit.data;
-  }
-
-  try {
-    const luminances = new Uint8ClampedArray(width * height);
-    for (let i = 0; i < width * height; i++) {
-      const idx = i * 4;
-      luminances[i] = Math.round(
-        0.299 * rgbaData[idx] + 0.587 * rgbaData[idx + 1] + 0.114 * rgbaData[idx + 2]
-      );
-    }
-    const source = new RGBLuminanceSource(luminances, width, height);
-    const bitmap = new BinaryBitmap(new HybridBinarizer(source));
-    const hints = new Map([[DecodeHintType.TRY_HARDER, true]]);
-    const reader = new QRCodeReader();
-    const zxingRes = reader.decode(bitmap, hints);
-    if (zxingRes && typeof zxingRes.getText === 'function') {
-      return zxingRes.getText();
-    }
-  } catch {
-    // fallback passes continue
-  }
-  return null;
+  return jsQrHit && jsQrHit.data ? jsQrHit.data : null;
 }
 
 async function decodeQrImageBase64(imageBase64) {
   if (!imageBase64 || typeof imageBase64 !== 'string') {
     throw new ApiError(400, 'QR image data is required.', 'IMAGE_REQUIRED');
   }
-  const base64Body = imageBase64.replace(/^data:image\/[^;]+;base64,/i, '');
-  const buffer = Buffer.from(base64Body, 'base64');
+  const buffer = decodeBase64ToBuffer(imageBase64);
   if (!buffer.length) {
     throw new ApiError(400, 'Uploaded QR image appears empty.', 'IMAGE_EMPTY');
   }
@@ -923,7 +893,7 @@ async function invalidateQrTokenInsideTx({ qrToken, paidTransactionId, paidByUse
         paidByUserId,
       },
     },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
   if (!updated) {
     throw new ApiError(

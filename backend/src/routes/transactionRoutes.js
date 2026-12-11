@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(authenticate);
 
 router.get('/', transactionController.listTransactions);
+router.get('/export', transactionController.exportTransactionsCsv);
 router.get('/:id', transactionController.getTransactionById);
 router.get('/:id/receipt', transactionController.downloadReceipt);
 

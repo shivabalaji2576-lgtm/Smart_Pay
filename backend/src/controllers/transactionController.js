@@ -2,28 +2,28 @@ const { Transaction, LedgerEntry } = require('../models/Transaction');
 const ApiError = require('../utils/ApiError');
 const { parsePagination } = require('../utils/helpers');
 const { generateTransactionReceiptPdf } = require('../services/pdfReceiptService');
+const { pipeTransactionsCsvToStream, pipeBufferToStream } = require('../utils/streamProcessor');
 
-async function listTransactions(req, res) {
-  const { page, limit, skip } = parsePagination(req.query);
-  const filter = { userId: req.user._id };
+function buildTransactionFilter(userId, query = {}) {
+  const filter = { userId };
 
-  if (req.query.status) filter.status = req.query.status;
-  if (req.query.category) filter.category = req.query.category;
-  if (req.query.type) filter.type = req.query.type;
-  if (req.query.direction) filter.direction = req.query.direction;
+  if (query.status) filter.status = query.status;
+  if (query.category) filter.category = query.category;
+  if (query.type) filter.type = query.type;
+  if (query.direction) filter.direction = query.direction;
 
-  if (req.query.startDate || req.query.endDate) {
+  if (query.startDate || query.endDate) {
     filter.createdAt = {};
-    if (req.query.startDate) filter.createdAt.$gte = new Date(req.query.startDate);
-    if (req.query.endDate) {
-      const end = new Date(req.query.endDate);
+    if (query.startDate) filter.createdAt.$gte = new Date(query.startDate);
+    if (query.endDate) {
+      const end = new Date(query.endDate);
       end.setHours(23, 59, 59, 999);
       filter.createdAt.$lte = end;
     }
   }
 
-  if (req.query.search) {
-    const q = String(req.query.search).trim();
+  if (query.search) {
+    const q = String(query.search).trim();
     filter.$or = [
       { referenceId: { $regex: q, $options: 'i' } },
       { recipientIdentifier: { $regex: q, $options: 'i' } },
@@ -32,8 +32,16 @@ async function listTransactions(req, res) {
     ];
   }
 
+  return filter;
+}
+
+async function listTransactions(req, res) {
+  const { page, limit, skip } = parsePagination(req.query);
+  const filter = buildTransactionFilter(req.user._id, req.query);
+  const sortOrder = String(req.query.sortOrder || 'desc').toLowerCase() === 'asc' ? 1 : -1;
+
   const [transactions, total] = await Promise.all([
-    Transaction.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    Transaction.find(filter).sort({ createdAt: sortOrder }).skip(skip).limit(limit),
     Transaction.countDocuments(filter),
   ]);
 
@@ -49,6 +57,17 @@ async function listTransactions(req, res) {
       },
     },
   });
+}
+
+async function exportTransactionsCsv(req, res) {
+  const filter = buildTransactionFilter(req.user._id, req.query);
+  const txns = await Transaction.find(filter).sort({ createdAt: -1 }).limit(500).lean();
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="SmartPay-Transactions.csv"');
+
+  // Module 7: Readable -> Transform -> Duplex -> Response stream pipeline
+  await pipeTransactionsCsvToStream(txns, res);
 }
 
 async function getTransactionById(req, res) {
@@ -69,11 +88,13 @@ async function downloadReceipt(req, res) {
   const pdfBuffer = await generateTransactionReceiptPdf(txn, req.user);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="SmartPay-Receipt-${txn.referenceId}.pdf"`);
-  res.send(pdfBuffer);
+  res.setHeader('Content-Length', String(pdfBuffer.length));
+  await pipeBufferToStream(pdfBuffer, res);
 }
 
 module.exports = {
   listTransactions,
+  exportTransactionsCsv,
   getTransactionById,
   downloadReceipt,
 };

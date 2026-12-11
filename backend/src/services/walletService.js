@@ -17,6 +17,7 @@ const {
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateReference, formatMoney } = require('../utils/helpers');
+const { syncUserAndWalletToSqlite, recordSqlTransaction } = require('../config/sqliteDb');
 const { createAndDispatchNotification } = require('./notificationService');
 const { logAudit } = require('./auditService');
 const {
@@ -59,7 +60,7 @@ async function debitWalletWithLedger({
   const updatedWallet = await Wallet.findOneAndUpdate(
     { userId, status: 'ACTIVE', balance: { $gte: cleanAmount } },
     { $inc: { balance: -cleanAmount } },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
 
   if (!updatedWallet) {
@@ -149,7 +150,7 @@ async function creditWalletWithLedger({
   const updatedWallet = await Wallet.findOneAndUpdate(
     { userId, status: 'ACTIVE' },
     { $inc: { balance: cleanAmount } },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
 
   if (!updatedWallet) {
@@ -257,6 +258,28 @@ async function addMoney({ user, amount, method = 'SIMULATED_BANK_TRANSFER', idem
     targetType: 'Transaction',
     targetId: result.transaction._id,
     metadata: { amount: cleanAmount, method },
+  });
+
+  syncUserAndWalletToSqlite({
+    mongoId: user._id,
+    fullName: user.fullName,
+    email: user.email,
+    mobile: user.mobile,
+    smartPayId: user.smartPayId,
+    role: user.role,
+    balance: result.wallet.balance,
+    currency: result.wallet.currency,
+  });
+  recordSqlTransaction({
+    referenceId: result.transaction.referenceId,
+    userMongoId: user._id,
+    amount: result.transaction.amount,
+    direction: result.transaction.direction,
+    category: result.transaction.category,
+    status: result.transaction.status,
+    recipientName: result.transaction.recipientName,
+    description: result.transaction.description,
+    createdAt: result.transaction.createdAt,
   });
 
   return {
@@ -638,6 +661,52 @@ async function transferMoney({
     },
   });
 
+  syncUserAndWalletToSqlite({
+    mongoId: sender._id,
+    fullName: sender.fullName,
+    email: sender.email,
+    mobile: sender.mobile,
+    smartPayId: sender.smartPayId,
+    role: sender.role,
+    balance: result.wallet.balance,
+    currency: result.wallet.currency,
+  });
+  recordSqlTransaction({
+    referenceId: result.transaction.referenceId,
+    userMongoId: sender._id,
+    amount: result.transaction.amount,
+    direction: result.transaction.direction,
+    category: result.transaction.category,
+    status: result.transaction.status,
+    recipientName: result.transaction.recipientName,
+    description: result.transaction.description,
+    createdAt: result.transaction.createdAt,
+  });
+  if (!target.isExternal && target.recipientUser && result.recipientTransaction) {
+    const recWallet = await Wallet.findOne({ userId: target.userId });
+    syncUserAndWalletToSqlite({
+      mongoId: target.recipientUser._id,
+      fullName: target.recipientUser.fullName,
+      email: target.recipientUser.email,
+      mobile: target.recipientUser.mobile,
+      smartPayId: target.recipientUser.smartPayId,
+      role: target.recipientUser.role,
+      balance: recWallet ? recWallet.balance : 0,
+      currency: recWallet?.currency || 'INR',
+    });
+    recordSqlTransaction({
+      referenceId: result.recipientTransaction.referenceId,
+      userMongoId: target.userId,
+      amount: result.recipientTransaction.amount,
+      direction: 'CREDIT',
+      category: result.recipientTransaction.category,
+      status: result.recipientTransaction.status,
+      recipientName: result.recipientTransaction.recipientName,
+      description: result.recipientTransaction.description,
+      createdAt: result.recipientTransaction.createdAt,
+    });
+  }
+
   return {
     deduplicated: false,
     transaction: result.transaction,
@@ -664,7 +733,7 @@ async function reverseTransaction({ transactionId, actorId, actorRole, reason = 
     const marked = await Transaction.findOneAndUpdate(
       { _id: orig._id, status: TRANSACTION_STATUSES.SUCCESS },
       { status: TRANSACTION_STATUSES.REVERSED },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!marked) {
       throw new ApiError(409, 'Transaction already reversed or modified.', 'ALREADY_REVERSED');

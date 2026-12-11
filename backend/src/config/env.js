@@ -4,7 +4,6 @@ const dotenv = require('dotenv');
 dotenv.config({ path: path.resolve(__dirname, '../../.env'), quiet: true });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
-const smsProvider = process.env.SMS_PROVIDER || 'mock';
 const useMemoryDb = process.env.USE_MEMORY_DB === 'true';
 
 function parseDurationMs(value, fallbackMs) {
@@ -29,6 +28,8 @@ const env = {
   nodeEnv,
   port: parseInt(process.env.PORT || '5000', 10),
   mongodbUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/smartpay',
+  sqliteDbPath:
+    process.env.SQLITE_DB_PATH || path.resolve(__dirname, '../../.smartpay-data/smartpay.sqlite'),
   useMemoryDb,
   autoSeedIfEmpty: process.env.AUTO_SEED_IF_EMPTY === 'true',
   jwtAccessSecret:
@@ -53,24 +54,7 @@ const env = {
   exposeSimulatedOtp:
     process.env.EXPOSE_SIMULATED_OTP !== undefined
       ? process.env.EXPOSE_SIMULATED_OTP === 'true'
-      : nodeEnv !== 'production' || smsProvider.toLowerCase() === 'mock',
-  enableRedisQueue: process.env.ENABLE_REDIS_QUEUE === 'true',
-  redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
-  aiProvider: process.env.AI_PROVIDER || 'openai',
-  aiApiKey: process.env.AI_API_KEY || '',
-  aiModel: process.env.AI_MODEL || 'gpt-4o-mini',
-  aiApiBaseUrl: process.env.AI_API_BASE_URL || 'https://api.openai.com/v1',
-  smtpHost: process.env.SMTP_HOST || '',
-  smtpPort: parseInt(process.env.SMTP_PORT || '587', 10),
-  smtpSecure: process.env.SMTP_SECURE === 'true',
-  smtpUser: process.env.SMTP_USER || '',
-  smtpPass: process.env.SMTP_PASS || '',
-  emailFrom: process.env.EMAIL_FROM || 'no-reply@smartpay.local',
-  smsProvider,
-  smsApiKey: process.env.SMS_API_KEY || '',
-  smsAccountSid: process.env.SMS_ACCOUNT_SID || '',
-  smsFromNumber: process.env.SMS_FROM_NUMBER || '',
-  smsTemplateId: process.env.SMS_TEMPLATE_ID || '',
+      : true,
   maxUploadSizeMb: parseInt(process.env.MAX_UPLOAD_SIZE_MB || '5', 10),
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   upiProviderMode: (process.env.UPI_PROVIDER_MODE || 'SIMULATED').toUpperCase(),

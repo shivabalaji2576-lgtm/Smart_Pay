@@ -12,5 +12,6 @@ router.get('/categories', analyticsController.getCategoriesBreakdown);
 router.get('/budgets', analyticsController.getBudgets);
 router.post('/budgets', analyticsController.upsertBudget);
 router.delete('/budgets/:id', analyticsController.deleteBudget);
+router.get('/sql-ledger', analyticsController.getSqlLedger);
 
 module.exports = router;

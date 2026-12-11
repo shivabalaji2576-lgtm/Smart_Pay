@@ -1,5 +1,5 @@
-const { z } = require('zod');
 const bankBalanceService = require('../services/bankBalanceService');
+const { createSchema, fail, ok, checkString, checkEnum } = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 
 const FORBIDDEN_PIN_KEYS = new Set([
@@ -28,20 +28,33 @@ function assertNoUpiPinSubmitted(body) {
   }
 }
 
-const initiateSchema = z.object({
-  linkedBankAccountId: z.string().trim().min(10, 'Linked bank account ID is required'),
+const initiateSchema = createSchema((body) => {
+  const linkedBankAccountId = checkString(body.linkedBankAccountId, { min: 10, patternMessage: 'Linked bank account ID is required' });
+  if (linkedBankAccountId.error) return fail('linkedBankAccountId', 'Linked bank account ID is required');
+  return ok({ linkedBankAccountId: linkedBankAccountId.value });
 });
 
-const completeSchema = z.object({
-  providerSessionToken: z.string().trim().min(10, 'Provider session token is required'),
-  simulatedOutcome: z
-    .enum(['SUCCESS', 'INVALID_PIN', 'CANCELLED', 'TIMEOUT', 'BANK_ERROR'])
-    .default('SUCCESS'),
+const completeSchema = createSchema((body) => {
+  const providerSessionToken = checkString(body.providerSessionToken, { min: 10, patternMessage: 'Provider session token is required' });
+  if (providerSessionToken.error) return fail('providerSessionToken', 'Provider session token is required');
+  const simulatedOutcome = checkEnum(
+    body.simulatedOutcome,
+    ['SUCCESS', 'INVALID_PIN', 'CANCELLED', 'TIMEOUT', 'BANK_ERROR'],
+    { defaultValue: 'SUCCESS' }
+  );
+  if (simulatedOutcome.error) return fail('simulatedOutcome', simulatedOutcome.error);
+  return ok({ providerSessionToken: providerSessionToken.value, simulatedOutcome: simulatedOutcome.value });
 });
 
-const verifySimulatedPinSchema = z.object({
-  providerSessionToken: z.string().trim().min(10, 'Provider session token is required'),
-  simulatedSmartPayPin: z.string().trim().regex(/^\d{4}$/, 'Enter your 4-digit SmartPay sandbox PIN'),
+const verifySimulatedPinSchema = createSchema((body) => {
+  const providerSessionToken = checkString(body.providerSessionToken, { min: 10, patternMessage: 'Provider session token is required' });
+  if (providerSessionToken.error) return fail('providerSessionToken', 'Provider session token is required');
+  const simulatedSmartPayPin = checkString(body.simulatedSmartPayPin, {
+    pattern: /^\d{4}$/,
+    patternMessage: 'Enter your 4-digit SmartPay sandbox PIN',
+  });
+  if (simulatedSmartPayPin.error) return fail('simulatedSmartPayPin', simulatedSmartPayPin.error);
+  return ok({ providerSessionToken: providerSessionToken.value, simulatedSmartPayPin: simulatedSmartPayPin.value });
 });
 
 async function listAccounts(req, res) {

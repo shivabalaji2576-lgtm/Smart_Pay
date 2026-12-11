@@ -1,5 +1,12 @@
 const { Transaction } = require('../models/Transaction');
+const Wallet = require('../models/Wallet');
 const { Budget } = require('../models/SupportAndGovernance');
+const {
+  syncUserAndWalletToSqlite,
+  recordSqlTransaction,
+  getJoinedUserWalletSummary,
+  getJoinedUserTransactions,
+} = require('../config/sqliteDb');
 const { TRANSACTION_STATUSES, TRANSACTION_CATEGORIES } = require('../constants');
 const ApiError = require('../utils/ApiError');
 
@@ -194,7 +201,7 @@ async function upsertBudget(req, res) {
   const budget = await Budget.findOneAndUpdate(
     { userId: req.user._id, month: monthKey, category },
     { limitAmount: Number(limitAmount), alertThresholdPercent: Number(alertThresholdPercent) },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   res.status(201).json({ success: true, message: 'Budget saved.', data: { budget } });
@@ -206,6 +213,54 @@ async function deleteBudget(req, res) {
   res.json({ success: true, message: 'Budget removed.' });
 }
 
+async function getSqlLedger(req, res) {
+  const [wallet, recentMongoTxns] = await Promise.all([
+    Wallet.findOne({ userId: req.user._id }).lean(),
+    Transaction.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(50).lean(),
+  ]);
+
+  syncUserAndWalletToSqlite({
+    mongoId: req.user._id,
+    fullName: req.user.fullName,
+    email: req.user.email,
+    mobile: req.user.mobile,
+    smartPayId: req.user.smartPayId,
+    role: req.user.role,
+    balance: wallet ? wallet.balance : 0,
+    currency: wallet?.currency || 'INR',
+  });
+
+  for (const t of recentMongoTxns) {
+    recordSqlTransaction({
+      referenceId: t.referenceId,
+      userMongoId: req.user._id,
+      amount: t.amount,
+      direction: t.direction,
+      category: t.category,
+      status: t.status,
+      recipientName: t.recipientName || t.recipientIdentifier,
+      description: t.description,
+      createdAt: t.createdAt,
+    });
+  }
+
+  const summary = getJoinedUserWalletSummary(req.user._id);
+  const transactions = getJoinedUserTransactions(req.user._id, {
+    category: req.query.category || '',
+    search: req.query.search || '',
+    sortDir: req.query.sortDir || 'DESC',
+    limit: req.query.limit || 25,
+  });
+
+  res.json({
+    success: true,
+    data: {
+      summary,
+      transactions,
+    },
+  });
+}
+
 module.exports = {
   getOverview,
   getMonthlyTrends,
@@ -213,4 +268,5 @@ module.exports = {
   getBudgets,
   upsertBudget,
   deleteBudget,
+  getSqlLedger,
 };

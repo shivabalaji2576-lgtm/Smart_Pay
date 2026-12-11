@@ -1,11 +1,23 @@
-const rateLimit = require('express-rate-limit');
 const ApiError = require('../utils/ApiError');
 const { logger } = require('../config/logger');
 const env = require('../config/env');
 
+/**
+ * Module 5: Middleware, Security Enforcement, Error Handling & Logging
+ * Pure Express custom middleware (zero external helmet/rate-limit dependencies).
+ */
+
+function securityHeaders(_req, res, next) {
+  res.removeHeader('X-Powered-By');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}
+
 function stripDangerousKeysAndXss(value) {
   if (typeof value === 'string') {
-    // Neutralize basic script injection tags without corrupting legitimate JSON/URLs
     return value
       .replace(/<\s*script[^>]*>.*?<\s*\/\s*script\s*>/gis, '')
       .replace(/javascript:/gi, '');
@@ -26,10 +38,6 @@ function stripDangerousKeysAndXss(value) {
   return value;
 }
 
-/**
- * Express 5 compatible sanitizer: req.query is a getter in Express 5,
- * so we sanitize its properties in-place rather than reassigning req.query.
- */
 function sanitizeRequest(req, _res, next) {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
     req.body = stripDangerousKeysAndXss(req.body);
@@ -51,40 +59,57 @@ function sanitizeRequest(req, _res, next) {
   next();
 }
 
-const apiRateLimiter = rateLimit({
+function createRateLimiter({ windowMs, max, code, message }) {
+  const hits = new Map();
+
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket?.remoteAddress || 'global';
+    const record = hits.get(key);
+
+    if (!record || record.resetAt <= now) {
+      hits.set(key, { count: 1, resetAt: now + windowMs });
+      return next();
+    }
+
+    record.count += 1;
+    if (record.count > max) {
+      res.setHeader('Retry-After', String(Math.ceil((record.resetAt - now) / 1000)));
+      return res.status(429).json({
+        success: false,
+        code,
+        message,
+      });
+    }
+
+    if (hits.size > 5000) {
+      for (const [k, entry] of hits.entries()) {
+        if (entry.resetAt <= now) hits.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+const apiRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: env.nodeEnv === 'test' ? 2000 : 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    code: 'RATE_LIMIT_EXCEEDED',
-    message: 'Too many requests. Please try again later.',
-  },
+  code: 'RATE_LIMIT_EXCEEDED',
+  message: 'Too many requests. Please try again later.',
 });
 
-const authRateLimiter = rateLimit({
+const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: env.nodeEnv === 'test' ? 500 : 30,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    code: 'AUTH_RATE_LIMIT_EXCEEDED',
-    message: 'Too many authentication attempts. Please wait before trying again.',
-  },
+  code: 'AUTH_RATE_LIMIT_EXCEEDED',
+  message: 'Too many authentication attempts. Please wait before trying again.',
 });
 
-const pinRateLimiter = rateLimit({
+const pinRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: env.nodeEnv === 'test' ? 500 : 25,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    code: 'PIN_RATE_LIMIT_EXCEEDED',
-    message: 'Too many transaction PIN attempts. Please wait before trying again.',
-  },
+  code: 'PIN_RATE_LIMIT_EXCEEDED',
+  message: 'Too many transaction PIN attempts. Please wait before trying again.',
 });
 
 function notFoundHandler(req, _res, next) {
@@ -135,7 +160,9 @@ function errorHandler(err, req, res, _next) {
 }
 
 module.exports = {
+  securityHeaders,
   sanitizeRequest,
+  createRateLimiter,
   apiRateLimiter,
   authRateLimiter,
   pinRateLimiter,

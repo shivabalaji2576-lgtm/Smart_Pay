@@ -1,4 +1,3 @@
-const { z } = require('zod');
 const walletService = require('../services/walletService');
 const qrService = require('../services/qrService');
 const { Transaction, LedgerEntry } = require('../models/Transaction');
@@ -10,31 +9,66 @@ const {
   generateUniqueSimulatedAccountNumber,
 } = require('../services/authService');
 const { TRANSACTION_CATEGORIES, TRUST_OPTIONS } = require('../constants');
+const {
+  createSchema,
+  fail,
+  ok,
+  checkString,
+  checkNumber,
+  checkEnum,
+  checkBoolean,
+} = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 const { generateReference, parsePagination } = require('../utils/helpers');
 
-const addMoneySchema = z.object({
-  amount: z.coerce.number().positive().max(100000),
-  method: z.string().trim().max(60).optional().default('SIMULATED_BANK_TRANSFER'),
-  idempotencyKey: z.string().trim().max(100).optional(),
+const addMoneySchema = createSchema((body) => {
+  const amount = checkNumber(body.amount, { positive: true, max: 100000 });
+  if (amount.error) return fail('amount', amount.error);
+  const method = checkString(body.method, { required: false, max: 60, defaultValue: 'SIMULATED_BANK_TRANSFER' });
+  const idempotencyKey = checkString(body.idempotencyKey, { required: false, max: 100 });
+  return ok({ amount: amount.value, method: method.value, idempotencyKey: idempotencyKey.value });
 });
 
-const transferSchema = z.object({
-  recipientIdentifier: z.string().trim().min(3, 'Recipient identifier is required'),
-  amount: z.coerce.number().positive().max(100000),
-  description: z.string().trim().max(250).optional().default(''),
-  category: z.enum(Object.values(TRANSACTION_CATEGORIES)).optional().default(TRANSACTION_CATEGORIES.TRANSFER),
-  idempotencyKey: z.string().trim().max(100).optional(),
-  trustSelection: z.enum([...Object.values(TRUST_OPTIONS), 'NOT_SPECIFIED']).optional(),
-  simulateFailure: z.boolean().optional().default(false),
-  paymentRequestId: z.string().optional(),
-  qrToken: z.string().trim().max(80).nullable().optional(),
+const transferSchema = createSchema((body) => {
+  const recipientIdentifier = checkString(body.recipientIdentifier, { min: 3, patternMessage: 'Recipient identifier is required' });
+  if (recipientIdentifier.error) return fail('recipientIdentifier', 'Recipient identifier is required');
+  const amount = checkNumber(body.amount, { positive: true, max: 100000 });
+  if (amount.error) return fail('amount', amount.error);
+  const description = checkString(body.description, { required: false, max: 250, defaultValue: '' });
+  const category = checkEnum(body.category, Object.values(TRANSACTION_CATEGORIES), {
+    defaultValue: TRANSACTION_CATEGORIES.TRANSFER,
+  });
+  if (category.error) return fail('category', category.error);
+  const idempotencyKey = checkString(body.idempotencyKey, { required: false, max: 100 });
+  const trustSelection = checkEnum(body.trustSelection, [...Object.values(TRUST_OPTIONS), 'NOT_SPECIFIED'], {
+    required: false,
+  });
+  if (trustSelection.error) return fail('trustSelection', trustSelection.error);
+  const simulateFailure = checkBoolean(body.simulateFailure, { defaultValue: false });
+  if (simulateFailure.error) return fail('simulateFailure', simulateFailure.error);
+  const paymentRequestId = checkString(body.paymentRequestId, { required: false, trim: false });
+  const qrToken = body.qrToken === null ? null : checkString(body.qrToken, { required: false, max: 80 });
+
+  return ok({
+    recipientIdentifier: recipientIdentifier.value,
+    amount: amount.value,
+    description: description.value,
+    category: category.value,
+    idempotencyKey: idempotencyKey.value,
+    trustSelection: trustSelection.value,
+    simulateFailure: simulateFailure.value,
+    paymentRequestId: paymentRequestId.value,
+    qrToken: qrToken === null ? null : qrToken.value,
+  });
 });
 
-const createPaymentRequestSchema = z.object({
-  payerIdentifier: z.string().trim().min(3, 'Payer identifier is required'),
-  amount: z.coerce.number().positive().max(100000),
-  note: z.string().trim().max(200).optional().default(''),
+const createPaymentRequestSchema = createSchema((body) => {
+  const payerIdentifier = checkString(body.payerIdentifier, { min: 3, patternMessage: 'Payer identifier is required' });
+  if (payerIdentifier.error) return fail('payerIdentifier', 'Payer identifier is required');
+  const amount = checkNumber(body.amount, { positive: true, max: 100000 });
+  if (amount.error) return fail('amount', amount.error);
+  const note = checkString(body.note, { required: false, max: 200, defaultValue: '' });
+  return ok({ payerIdentifier: payerIdentifier.value, amount: amount.value, note: note.value });
 });
 
 async function getWallet(req, res) {

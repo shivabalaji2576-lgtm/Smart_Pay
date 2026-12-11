@@ -29,10 +29,12 @@ const {
   AD_GRADIENTS,
 } = require('../constants');
 const { generateReference } = require('../utils/helpers');
+const { initSqliteDatabase, syncUserAndWalletToSqlite, recordSqlTransaction } = require('../config/sqliteDb');
 
 const DEMO_PASSWORD = 'SmartPay@2026!';
 
 async function seedDatabase({ force = false } = {}) {
+  initSqliteDatabase();
   const existingUsers = await User.countDocuments();
   if (existingUsers > 0 && !force) {
     return { skipped: true, message: 'Database already contains seeded users.' };
@@ -154,6 +156,17 @@ async function seedDatabase({ force = false } = {}) {
     createdWallets[spec.email] = wallet;
 
     await NotificationPreference.create({ userId: user._id });
+
+    syncUserAndWalletToSqlite({
+      mongoId: user._id,
+      fullName: user.fullName,
+      email: user.email,
+      mobile: user.mobile,
+      smartPayId: user.smartPayId,
+      role: user.role,
+      balance: wallet.balance,
+      currency: wallet.currency,
+    });
   }
 
   const aarav = createdUsers['aarav@smartpay.demo'];
@@ -430,6 +443,30 @@ async function seedDatabase({ force = false } = {}) {
   }
   aaravWallet.balance = runningBal;
   await aaravWallet.save();
+
+  syncUserAndWalletToSqlite({
+    mongoId: aarav._id,
+    fullName: aarav.fullName,
+    email: aarav.email,
+    mobile: aarav.mobile,
+    smartPayId: aarav.smartPayId,
+    role: aarav.role,
+    balance: aaravWallet.balance,
+    currency: aaravWallet.currency,
+  });
+  for (const t of sampleTxns) {
+    recordSqlTransaction({
+      referenceId: t.referenceId,
+      userMongoId: aarav._id,
+      amount: t.amount,
+      direction: t.direction,
+      category: t.category,
+      status: t.status,
+      recipientName: t.recipientName,
+      description: t.description,
+      createdAt: t.createdAt,
+    });
+  }
 
   // Subscriptions for Aarav (Signature Feature 1: Smart AutoPay)
   const sub1 = await Subscription.create({

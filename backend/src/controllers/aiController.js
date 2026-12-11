@@ -1,11 +1,13 @@
-const { z } = require('zod');
 const aiService = require('../ai/aiService');
 const { ChatbotConversation } = require('../models/SupportAndGovernance');
+const { createSchema, fail, ok, checkString } = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 
-const chatSchema = z.object({
-  message: z.string().trim().min(1, 'Message cannot be empty').max(1000),
-  conversationId: z.string().optional(),
+const chatSchema = createSchema((body) => {
+  const message = checkString(body.message, { label: 'Message', min: 1, max: 1000, patternMessage: 'Message cannot be empty' });
+  if (message.error) return fail('message', 'Message cannot be empty');
+  const conversationId = checkString(body.conversationId, { required: false });
+  return ok({ message: message.value, conversationId: conversationId.value });
 });
 
 async function chat(req, res) {

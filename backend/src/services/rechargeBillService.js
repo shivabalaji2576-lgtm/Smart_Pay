@@ -317,7 +317,7 @@ async function payBill({
       updatedBill = await BillPayment.findOneAndUpdate(
         { _id: bill._id, status: { $in: ['DUE', 'OVERDUE'] } },
         { status: 'PAID', transactionId: debit.transaction._id, paidAt: new Date() },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!updatedBill) {
         throw new ApiError(409, 'Bill was already paid concurrently.', 'BILL_ALREADY_PAID');

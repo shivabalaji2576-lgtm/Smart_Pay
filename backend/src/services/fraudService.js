@@ -280,7 +280,7 @@ async function moderateFraudReport({ reportId, moderator, decision, notes }) {
         },
         $inc: { reportCount: 1 },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     if (report.targetUserId) {
       await User.updateOne(

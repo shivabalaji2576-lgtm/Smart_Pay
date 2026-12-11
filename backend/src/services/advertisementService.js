@@ -1,4 +1,3 @@
-const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
@@ -12,6 +11,7 @@ const {
 } = require('../constants');
 const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
+const { decodeBase64ToBuffer, hasMagicHeader, writeBufferFileAsync } = require('../utils/fileStorage');
 const { logAudit } = require('./auditService');
 
 const MAX_ACTIVE_ADS = 5;
@@ -505,23 +505,20 @@ async function saveBannerImage({ adminUser, mimeType, dataBase64 }) {
     throw new ApiError(400, 'Image data is empty.', 'EMPTY_IMAGE');
   }
 
-  const buffer = Buffer.from(cleanBase64, 'base64');
+  const buffer = decodeBase64ToBuffer(cleanBase64);
   const maxBytes = (env.maxUploadSizeMb || 5) * 1024 * 1024;
   if (buffer.length === 0 || buffer.length > maxBytes) {
     throw new ApiError(400, `Banner image must be under ${env.maxUploadSizeMb || 5} MB.`, 'IMAGE_TOO_LARGE');
   }
 
-  // Verify leading magic bytes match declared MIME type
-  const hasValidMagic = mimeInfo.magic.every((byte, idx) => buffer[idx] === byte);
-  if (!hasValidMagic) {
+  // Module 6: Verify Buffer magic bytes match declared MIME type
+  if (!hasMagicHeader(buffer, mimeInfo.magic)) {
     throw new ApiError(400, 'Uploaded file header does not match image format.', 'INVALID_IMAGE_HEADER');
   }
 
   const adsDir = path.resolve(process.cwd(), env.uploadDir || 'uploads', 'ads');
-  await fs.promises.mkdir(adsDir, { recursive: true });
-
   const fileName = `ad-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${mimeInfo.ext}`;
-  await fs.promises.writeFile(path.join(adsDir, fileName), buffer);
+  await writeBufferFileAsync(adsDir, fileName, buffer);
 
   await logAudit({
     actorId: adminUser._id,

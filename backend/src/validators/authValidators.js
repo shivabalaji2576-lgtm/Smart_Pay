@@ -1,158 +1,251 @@
-const { z } = require('zod');
+const {
+  createSchema,
+  fail,
+  ok,
+  checkString,
+  checkEnum,
+} = require('../middleware/validate');
 
-const passwordRule = z
-  .string()
-  .min(8, 'Password must be at least 8 characters long')
-  .max(128, 'Password too long')
-  .regex(/[A-Z]/, 'Password must include at least one uppercase letter')
-  .regex(/[a-z]/, 'Password must include at least one lowercase letter')
-  .regex(/[0-9]/, 'Password must include at least one number');
+/**
+ * Module 3 & 4: Clean Plain-JS Auth Request Validators
+ * Zero third-party schema library required; every check is explicit and easy to read.
+ */
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MOBILE_REGEX = /^[6-9]\d{9}$|^\d{10,15}$/;
+const PIN_REGEX = /^(?:\d{4}|\d{6})$/;
+const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_REGEX = /^\d{6,18}$/;
 
-const registerSchema = z.object({
-  fullName: z.string().trim().min(2, 'Full name is required').max(100),
-  email: z.string().trim().email('Valid email is required').toLowerCase(),
-  mobile: z
-    .string()
-    .trim()
-    .regex(/^[6-9]\d{9}$|^\d{10,15}$/, 'Valid mobile number (10-15 digits) is required'),
-  password: passwordRule,
-  transactionPin: z
-    .string()
-    .trim()
-    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay transaction PIN must be 4 or 6 digits')
-    .optional(),
-  accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
-  businessName: z.string().trim().max(120).optional(),
-  businessCategory: z.string().trim().max(60).optional(),
-  deviceName: z.string().trim().max(100).optional(),
-  deviceFingerprint: z.string().trim().max(120).optional(),
+function validatePasswordStrength(password, fieldName = 'password') {
+  if (typeof password !== 'string' || password.length < 8) {
+    return fail(fieldName, 'Password must be at least 8 characters long');
+  }
+  if (password.length > 128) {
+    return fail(fieldName, 'Password too long');
+  }
+  if (!/[A-Z]/.test(password)) {
+    return fail(fieldName, 'Password must include at least one uppercase letter');
+  }
+  if (!/[a-z]/.test(password)) {
+    return fail(fieldName, 'Password must include at least one lowercase letter');
+  }
+  if (!/[0-9]/.test(password)) {
+    return fail(fieldName, 'Password must include at least one number');
+  }
+  return null;
+}
+
+const registerSchema = createSchema((body) => {
+  const fullName = checkString(body.fullName, { label: 'Full name', min: 2, max: 100 });
+  if (fullName.error) return fail('fullName', 'Full name is required');
+
+  const email = checkString(body.email, { label: 'Email', lowercase: true, pattern: EMAIL_REGEX, patternMessage: 'Valid email is required' });
+  if (email.error) return fail('email', email.error);
+
+  const mobile = checkString(body.mobile, { label: 'Mobile number', pattern: MOBILE_REGEX, patternMessage: 'Valid mobile number (10-15 digits) is required' });
+  if (mobile.error) return fail('mobile', mobile.error);
+
+  const pwErr = validatePasswordStrength(body.password, 'password');
+  if (pwErr) return pwErr;
+
+  const pin = checkString(body.transactionPin, { label: 'Transaction PIN', required: false, pattern: PIN_REGEX, patternMessage: 'Simulated SmartPay transaction PIN must be 4 or 6 digits' });
+  if (pin.error) return fail('transactionPin', pin.error);
+
+  const accountType = checkEnum(body.accountType, ['CUSTOMER', 'MERCHANT'], { label: 'Account type', defaultValue: 'CUSTOMER' });
+  if (accountType.error) return fail('accountType', accountType.error);
+
+  const businessName = checkString(body.businessName, { label: 'Business name', required: false, max: 120 });
+  if (businessName.error) return fail('businessName', businessName.error);
+
+  const businessCategory = checkString(body.businessCategory, { label: 'Business category', required: false, max: 60 });
+  const deviceName = checkString(body.deviceName, { label: 'Device name', required: false, max: 100 });
+  const deviceFingerprint = checkString(body.deviceFingerprint, { label: 'Device fingerprint', required: false, max: 120 });
+
+  return ok({
+    fullName: fullName.value,
+    email: email.value,
+    mobile: mobile.value,
+    password: body.password,
+    transactionPin: pin.value,
+    accountType: accountType.value,
+    businessName: businessName.value,
+    businessCategory: businessCategory.value,
+    deviceName: deviceName.value,
+    deviceFingerprint: deviceFingerprint.value,
+  });
 });
 
-const loginSchema = z.object({
-  identifier: z.string().trim().min(3, 'Email or mobile number is required'),
-  password: z.string().min(1, 'Password is required'),
-  deviceName: z.string().trim().max(100).optional(),
-  deviceFingerprint: z.string().trim().max(120).optional(),
+const loginSchema = createSchema((body) => {
+  const identifier = checkString(body.identifier, { label: 'Email or mobile number', min: 3 });
+  if (identifier.error) return fail('identifier', 'Email or mobile number is required');
+  if (typeof body.password !== 'string' || body.password.length < 1) {
+    return fail('password', 'Password is required');
+  }
+  const deviceName = checkString(body.deviceName, { required: false, max: 100 });
+  const deviceFingerprint = checkString(body.deviceFingerprint, { required: false, max: 120 });
+  return ok({
+    identifier: identifier.value,
+    password: body.password,
+    deviceName: deviceName.value,
+    deviceFingerprint: deviceFingerprint.value,
+  });
 });
 
-const verifyOtpSchema = z.object({
-  identifier: z.string().trim().min(3),
-  otp: z.string().trim().length(6, 'OTP must be 6 digits'),
+const verifyOtpSchema = createSchema((body) => {
+  const identifier = checkString(body.identifier, { min: 3 });
+  if (identifier.error) return fail('identifier', identifier.error);
+  const otp = checkString(body.otp, { min: 6, max: 6 });
+  if (otp.error) return fail('otp', 'OTP must be 6 digits');
+  return ok({ identifier: identifier.value, otp: otp.value });
 });
 
-const resendOtpSchema = z.object({
-  identifier: z.string().trim().min(3),
+const identifierOnlySchema = createSchema((body) => {
+  const identifier = checkString(body.identifier, { label: 'Email or mobile number', min: 3 });
+  if (identifier.error) return fail('identifier', 'Email or mobile number is required');
+  return ok({ identifier: identifier.value });
 });
 
-const forgotPasswordSchema = z.object({
-  identifier: z.string().trim().min(3, 'Email or mobile number is required'),
+const resetPasswordSchema = createSchema((body) => {
+  const token = checkString(body.token, { min: 10, patternMessage: 'Valid reset token is required' });
+  if (token.error) return fail('token', 'Valid reset token is required');
+  const pwErr = validatePasswordStrength(body.newPassword, 'newPassword');
+  if (pwErr) return pwErr;
+  return ok({ token: token.value, newPassword: body.newPassword });
 });
 
-const resetPasswordSchema = z.object({
-  token: z.string().trim().min(10, 'Valid reset token is required'),
-  newPassword: passwordRule,
+const changePasswordSchema = createSchema((body) => {
+  if (typeof body.currentPassword !== 'string' || !body.currentPassword) {
+    return fail('currentPassword', 'Current password is required');
+  }
+  const pwErr = validatePasswordStrength(body.newPassword, 'newPassword');
+  if (pwErr) return pwErr;
+  return ok({ currentPassword: body.currentPassword, newPassword: body.newPassword });
 });
 
-const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, 'Current password is required'),
-  newPassword: passwordRule,
+const mobileOnlySchema = createSchema((body) => {
+  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Valid 10-digit mobile number is required' });
+  if (mobile.error) return fail('mobile', mobile.error);
+  return ok({ mobile: mobile.value });
 });
 
-const mobileSignupStartSchema = z.object({
-  mobile: z
-    .string()
-    .trim()
-    .regex(/^[6-9]\d{9}$|^\d{10,15}$/, 'Valid 10-digit mobile number is required'),
+const mobileOtpVerifySchema = createSchema((body) => {
+  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Valid mobile number is required' });
+  if (mobile.error) return fail('mobile', mobile.error);
+  const otp = checkString(body.otp, { min: 6, max: 6 });
+  if (otp.error) return fail('otp', 'OTP must be 6 digits');
+  const deviceName = checkString(body.deviceName, { required: false, max: 100 });
+  const deviceFingerprint = checkString(body.deviceFingerprint, { required: false, max: 120 });
+  return ok({
+    mobile: mobile.value,
+    otp: otp.value,
+    deviceName: deviceName.value,
+    deviceFingerprint: deviceFingerprint.value,
+  });
 });
 
-const mobileSignupVerifySchema = z.object({
-  mobile: z
-    .string()
-    .trim()
-    .regex(/^[6-9]\d{9}$|^\d{10,15}$/, 'Valid mobile number is required'),
-  otp: z.string().trim().length(6, 'OTP must be 6 digits'),
-  deviceName: z.string().trim().max(100).optional(),
-  deviceFingerprint: z.string().trim().max(120).optional(),
+const mobileSignupCompleteBankSchema = createSchema((body) => {
+  const onboardingToken = checkString(body.onboardingToken, { min: 20 });
+  if (onboardingToken.error) return fail('onboardingToken', 'Valid verified OTP token is required');
+  const fullName = checkString(body.fullName, { min: 2, max: 100 });
+  if (fullName.error) return fail('fullName', 'Full name is required');
+  const email = checkString(body.email, { required: false, lowercase: true, allowEmpty: true, pattern: EMAIL_REGEX, patternMessage: 'Valid email is required' });
+  if (email.error) return fail('email', email.error);
+  const pwErr = validatePasswordStrength(body.password, 'password');
+  if (pwErr) return pwErr;
+  const pin = checkString(body.transactionPin, { required: false, pattern: PIN_REGEX, patternMessage: 'Simulated SmartPay transaction PIN must be 4 or 6 digits' });
+  if (pin.error) return fail('transactionPin', pin.error);
+  const accountType = checkEnum(body.accountType, ['CUSTOMER', 'MERCHANT'], { defaultValue: 'CUSTOMER' });
+  if (accountType.error) return fail('accountType', accountType.error);
+  const businessName = checkString(body.businessName, { required: false, max: 120 });
+  const bankName = checkString(body.bankName, { min: 2, max: 100 });
+  if (bankName.error) return fail('bankName', 'Bank name is required');
+  const ifscCode = checkString(body.ifscCode, { required: false, uppercase: true, allowEmpty: true, pattern: IFSC_REGEX, patternMessage: 'Valid IFSC format required (e.g. SBIN0001024)' });
+  if (ifscCode.error) return fail('ifscCode', ifscCode.error);
+  const accountNumber = checkString(body.accountNumber, { required: false, allowEmpty: true, pattern: ACCOUNT_REGEX, patternMessage: 'Simulated test account number must be 6-18 digits' });
+  if (accountNumber.error) return fail('accountNumber', accountNumber.error);
+
+  return ok({
+    onboardingToken: onboardingToken.value,
+    fullName: fullName.value,
+    email: email.value,
+    password: body.password,
+    transactionPin: pin.value,
+    accountType: accountType.value,
+    businessName: businessName.value,
+    bankName: bankName.value,
+    ifscCode: ifscCode.value,
+    accountNumber: accountNumber.value,
+  });
 });
 
-const mobileSignupCompleteBankSchema = z.object({
-  onboardingToken: z.string().trim().min(20, 'Valid verified OTP token is required'),
-  fullName: z.string().trim().min(2, 'Full name is required').max(100),
-  email: z.string().trim().email('Valid email is required').toLowerCase().optional().or(z.literal('')),
-  password: passwordRule,
-  transactionPin: z
-    .string()
-    .trim()
-    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay transaction PIN must be 4 or 6 digits')
-    .optional(),
-  accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
-  businessName: z.string().trim().max(120).optional(),
-  bankName: z.string().trim().min(2, 'Bank name is required').max(100),
-  ifscCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Valid IFSC format required (e.g. SBIN0001024)')
-    .optional()
-    .or(z.literal('')),
-  accountNumber: z
-    .string()
-    .trim()
-    .regex(/^\d{6,18}$/, 'Simulated test account number must be 6-18 digits')
-    .optional()
-    .or(z.literal('')),
+const signupAccountSchema = createSchema((body) => {
+  const onboardingToken = checkString(body.onboardingToken, { min: 20 });
+  if (onboardingToken.error) return fail('onboardingToken', 'Invalid onboarding session');
+  const fullName = checkString(body.fullName, { min: 2, max: 100 });
+  if (fullName.error) return fail('fullName', 'Full name must be at least 2 characters');
+  const email = checkString(body.email, { required: false, lowercase: true, allowEmpty: true, pattern: EMAIL_REGEX, patternMessage: 'Valid email address is required' });
+  if (email.error) return fail('email', email.error);
+  const accountType = checkEnum(body.accountType, ['CUSTOMER', 'MERCHANT'], { defaultValue: 'CUSTOMER' });
+  if (accountType.error) return fail('accountType', accountType.error);
+  const businessName = checkString(body.businessName, { required: false, max: 120, defaultValue: '' });
+
+  return ok({
+    onboardingToken: onboardingToken.value,
+    fullName: fullName.value,
+    email: email.value,
+    accountType: accountType.value,
+    businessName: businessName.value,
+  });
 });
 
-const signupAccountSchema = z.object({
-  onboardingToken: z.string().trim().min(20, 'Invalid onboarding session'),
-  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
-  email: z.string().trim().email('Valid email address is required').toLowerCase().optional().or(z.literal('')),
-  accountType: z.enum(['CUSTOMER', 'MERCHANT']).optional().default('CUSTOMER'),
-  businessName: z.string().trim().max(120).optional().default(''),
+const signupBankSchema = createSchema((body) => {
+  const onboardingToken = checkString(body.onboardingToken, { min: 20 });
+  if (onboardingToken.error) return fail('onboardingToken', 'Invalid onboarding session');
+  const bankName = checkString(body.bankName, { min: 2, max: 100 });
+  if (bankName.error) return fail('bankName', 'Bank name is required');
+  const ifscCode = checkString(body.ifscCode, { required: false, uppercase: true, allowEmpty: true, pattern: IFSC_REGEX, patternMessage: 'IFSC code must match format e.g. SBIN0001024' });
+  if (ifscCode.error) return fail('ifscCode', ifscCode.error);
+  const simulatedAccountNumber = checkString(body.simulatedAccountNumber, { required: false, allowEmpty: true, pattern: ACCOUNT_REGEX, patternMessage: 'Simulated test account number must be 6-18 digits' });
+  if (simulatedAccountNumber.error) return fail('simulatedAccountNumber', simulatedAccountNumber.error);
+
+  return ok({
+    onboardingToken: onboardingToken.value,
+    bankName: bankName.value,
+    ifscCode: ifscCode.value,
+    simulatedAccountNumber: simulatedAccountNumber.value,
+  });
 });
 
-const signupBankSchema = z.object({
-  onboardingToken: z.string().trim().min(20, 'Invalid onboarding session'),
-  bankName: z.string().trim().min(2, 'Bank name is required').max(100),
-  ifscCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'IFSC code must match format e.g. SBIN0001024')
-    .optional()
-    .or(z.literal('')),
-  simulatedAccountNumber: z
-    .string()
-    .trim()
-    .regex(/^\d{6,18}$/, 'Simulated test account number must be 6-18 digits')
-    .optional()
-    .or(z.literal('')),
-});
+const signupCompletePinSchema = createSchema((body) => {
+  const onboardingToken = checkString(body.onboardingToken, { min: 20 });
+  if (onboardingToken.error) return fail('onboardingToken', 'Invalid onboarding session');
+  const transactionPin = checkString(body.transactionPin, { pattern: PIN_REGEX, patternMessage: 'Simulated SmartPay PIN must be 4 or 6 digits' });
+  if (transactionPin.error) return fail('transactionPin', transactionPin.error);
+  const deviceName = checkString(body.deviceName, { required: false, max: 100 });
+  const deviceFingerprint = checkString(body.deviceFingerprint, { required: false, max: 120 });
 
-const signupCompletePinSchema = z.object({
-  onboardingToken: z.string().trim().min(20, 'Invalid onboarding session'),
-  transactionPin: z
-    .string()
-    .trim()
-    .regex(/^(?:\d{4}|\d{6})$/, 'Simulated SmartPay PIN must be 4 or 6 digits'),
-  deviceName: z.string().trim().max(100).optional(),
-  deviceFingerprint: z.string().trim().max(120).optional(),
+  return ok({
+    onboardingToken: onboardingToken.value,
+    transactionPin: transactionPin.value,
+    deviceName: deviceName.value,
+    deviceFingerprint: deviceFingerprint.value,
+  });
 });
 
 module.exports = {
   registerSchema,
   loginSchema,
   verifyOtpSchema,
-  resendOtpSchema,
-  forgotPasswordSchema,
+  resendOtpSchema: identifierOnlySchema,
+  forgotPasswordSchema: identifierOnlySchema,
   resetPasswordSchema,
   changePasswordSchema,
-  mobileSignupStartSchema,
-  mobileSignupVerifySchema,
+  mobileSignupStartSchema: mobileOnlySchema,
+  mobileSignupVerifySchema: mobileOtpVerifySchema,
   mobileSignupCompleteBankSchema,
   signupAccountSchema,
   signupBankSchema,
   signupCompletePinSchema,
-  otpLoginStartSchema: mobileSignupStartSchema,
-  otpLoginVerifySchema: mobileSignupVerifySchema,
+  otpLoginStartSchema: mobileOnlySchema,
+  otpLoginVerifySchema: mobileOtpVerifySchema,
 };

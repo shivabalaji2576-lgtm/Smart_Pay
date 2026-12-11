@@ -1,28 +1,45 @@
 const argon2 = require('argon2');
-const { z } = require('zod');
 const User = require('../models/User');
 const Session = require('../models/Session');
 const { LoginHistory, RegisteredDevice } = require('../models/SecurityActivity');
 const { Beneficiary } = require('../models/Beneficiary');
 const Transaction = require('../models/Transaction');
 const { NOTIFICATION_CATEGORIES } = require('../constants');
+const { createSchema, fail, ok, checkString, checkEnum, checkBoolean } = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 const { sanitizeUser } = require('../services/authService');
 const { createAndDispatchNotification } = require('../services/notificationService');
 const { logAudit } = require('../services/auditService');
 const { normalizePhoneNumber, buildPhoneLookupCandidates } = require('../utils/phoneUtils');
 
-const updateProfileSchema = z.object({
-  fullName: z.string().trim().min(2).max(100).optional(),
-  profileImage: z.string().trim().max(500).optional(),
-  themePreference: z.enum(['light', 'dark', 'system']).optional(),
+const updateProfileSchema = createSchema((body) => {
+  const fullName = checkString(body.fullName, { required: false, min: 2, max: 100 });
+  if (fullName.error) return fail('fullName', fullName.error);
+  const profileImage = checkString(body.profileImage, { required: false, max: 500 });
+  if (profileImage.error) return fail('profileImage', profileImage.error);
+  const themePreference = checkEnum(body.themePreference, ['light', 'dark', 'system'], { required: false });
+  if (themePreference.error) return fail('themePreference', themePreference.error);
+  return ok({
+    fullName: fullName.value,
+    profileImage: profileImage.value,
+    themePreference: themePreference.value,
+  });
 });
 
-const addBeneficiarySchema = z.object({
-  name: z.string().trim().min(2).max(100),
-  identifier: z.string().trim().min(3).max(120),
-  nickname: z.string().trim().max(60).optional(),
-  isFavorite: z.boolean().optional(),
+const addBeneficiarySchema = createSchema((body) => {
+  const name = checkString(body.name, { min: 2, max: 100 });
+  if (name.error) return fail('name', name.error);
+  const identifier = checkString(body.identifier, { min: 3, max: 120 });
+  if (identifier.error) return fail('identifier', identifier.error);
+  const nickname = checkString(body.nickname, { required: false, max: 60 });
+  const isFavorite = checkBoolean(body.isFavorite, { required: false });
+  if (isFavorite.error) return fail('isFavorite', isFavorite.error);
+  return ok({
+    name: name.value,
+    identifier: identifier.value,
+    nickname: nickname.value,
+    isFavorite: isFavorite.value,
+  });
 });
 
 async function getProfile(req, res) {

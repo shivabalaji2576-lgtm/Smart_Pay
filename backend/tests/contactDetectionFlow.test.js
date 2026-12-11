@@ -216,7 +216,7 @@ describe('Mobile Contact-Based Recipient Detection & Trust Decision Rules', () =
         isBlocked: true,
         reason: 'Flagged SIM-swap phishing contact in test scenario',
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
 
     const createRisky = await request(app)

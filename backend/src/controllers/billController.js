@@ -75,7 +75,7 @@ async function saveBiller(req, res) {
       isFavorite: Boolean(isFavorite),
       lastUsedAt: new Date(),
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   res.status(201).json({ success: true, data: { biller } });
 }

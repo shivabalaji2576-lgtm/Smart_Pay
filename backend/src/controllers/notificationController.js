@@ -41,7 +41,7 @@ async function markAsRead(req, res) {
   const notif = await Notification.findOneAndUpdate(
     { _id: req.params.id, userId: req.user._id },
     { isRead: true },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!notif) throw new ApiError(404, 'Notification not found.', 'NOTIFICATION_NOT_FOUND');
   const unreadCount = await Notification.countDocuments({
@@ -61,7 +61,7 @@ async function archiveNotification(req, res) {
   const notif = await Notification.findOneAndUpdate(
     { _id: req.params.id, userId: req.user._id },
     { isArchived: true, isRead: true },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!notif) throw new ApiError(404, 'Notification not found.', 'NOTIFICATION_NOT_FOUND');
   res.json({ success: true, data: { notification: notif } });

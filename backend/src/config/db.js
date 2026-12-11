@@ -4,8 +4,11 @@ const mongoose = require('mongoose');
 const env = require('./env');
 const { logger } = require('./logger');
 
+/**
+ * Module 8: MongoDB & Node.js Integration
+ * Supports Mongoose ODM alongside direct Native MongoDB Driver database access.
+ */
 let memoryServer = null;
-let memoryReplSet = null;
 let transactionsSupported = false;
 
 async function detectReplicaSetSupport() {
@@ -28,7 +31,7 @@ async function connectDB() {
       ({ MongoMemoryServer } = require('mongodb-memory-server'));
     } catch {
       throw new Error(
-        'USE_MEMORY_DB=true requires mongodb-memory-server (devDependency). For production deployment on Render, set USE_MEMORY_DB=false and configure MONGODB_URI.'
+        'USE_MEMORY_DB=true requires mongodb-memory-server. Set USE_MEMORY_DB=false and configure MONGODB_URI.'
       );
     }
     const dbPath =
@@ -66,21 +69,24 @@ async function disconnectDB() {
     await memoryServer.stop({ doCleanup: false });
     memoryServer = null;
   }
-  if (memoryReplSet) {
-    await memoryReplSet.stop({ doCleanup: false });
-    memoryReplSet = null;
-  }
+}
+
+function getNativeDatabase() {
+  if (mongoose.connection.readyState !== 1) return null;
+  return mongoose.connection.getClient().db();
+}
+
+async function pingNativeMongo() {
+  const nativeDb = getNativeDatabase();
+  if (!nativeDb) return { connected: false };
+  const result = await nativeDb.command({ ping: 1 });
+  return { connected: result.ok === 1, dbName: nativeDb.databaseName };
 }
 
 function isTransactionsSupported() {
   return transactionsSupported;
 }
 
-/**
- * Executes a financial unit of work inside a MongoDB ACID transaction when supported
- * (replica set / sharded cluster). Falls back cleanly in standalone dev instances
- * while preserving atomic conditional updates.
- */
 async function withOptionalTransaction(fn) {
   if (!transactionsSupported) {
     return fn(null);
@@ -100,6 +106,8 @@ async function withOptionalTransaction(fn) {
 module.exports = {
   connectDB,
   disconnectDB,
+  getNativeDatabase,
+  pingNativeMongo,
   isTransactionsSupported,
   withOptionalTransaction,
   detectReplicaSetSupport,

@@ -1,13 +1,15 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
-const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
 const env = require('./config/env');
+const { pingNativeMongo } = require('./config/db');
+const { getSqliteDb } = require('./config/sqliteDb');
+const { ensureDirSync } = require('./utils/fileStorage');
 const ApiError = require('./utils/ApiError');
 const {
+  securityHeaders,
   sanitizeRequest,
   apiRateLimiter,
   notFoundHandler,
@@ -39,11 +41,8 @@ const app = express();
 
 app.set('trust proxy', 1);
 
-app.use(
-  helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
-  })
-);
+// Module 1 & 5: Built-in and custom Express middleware
+app.use(securityHeaders);
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -61,8 +60,9 @@ app.use(express.json({ limit: '6mb' }));
 app.use(express.urlencoded({ extended: true, limit: '6mb' }));
 app.use(cookieParser());
 app.use(sanitizeRequest);
-const uploadsRoot = path.resolve(process.cwd(), env.uploadDir || 'uploads');
-fs.mkdirSync(uploadsRoot, { recursive: true });
+
+// Module 6: Sync upload folder initialization + static file serving
+const uploadsRoot = ensureDirSync(path.resolve(process.cwd(), env.uploadDir || 'uploads'));
 app.use('/uploads', express.static(uploadsRoot));
 app.use('/api', apiRateLimiter);
 
@@ -74,19 +74,31 @@ app.get('/', (_req, res) => {
   });
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
   const dbReady = mongoose.connection.readyState === 1;
+  const nativePing = dbReady ? await pingNativeMongo().catch(() => ({ connected: false })) : { connected: false };
+  let sqliteReady = false;
+  try {
+    getSqliteDb().prepare('SELECT 1 AS ok').get();
+    sqliteReady = true;
+  } catch {
+    sqliteReady = false;
+  }
+
   res.status(dbReady ? 200 : 503).json({
     success: dbReady,
     service: 'SmartPay API',
     environment: env.nodeEnv,
     database: dbReady ? 'connected' : 'disconnected',
+    nativeMongoPing: nativePing.connected,
+    sqlite: sqliteReady ? 'connected' : 'disconnected',
     simulatedDisclaimer:
       'SmartPay operates with simulated balances, transfers, recharges, and billers for educational/portfolio purposes.',
     timestamp: new Date().toISOString(),
   });
 });
 
+// Module 1 & 3: Modular Express routing
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/wallet', walletRoutes);

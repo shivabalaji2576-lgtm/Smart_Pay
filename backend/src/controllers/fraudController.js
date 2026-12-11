@@ -1,37 +1,66 @@
-const { z } = require('zod');
 const fraudService = require('../services/fraudService');
 const {
   FraudReport,
   RecipientRiskAssessment,
 } = require('../models/FraudAndQr');
 const { ROLES, FRAUD_REPORT_STATUSES, TRUST_OPTIONS } = require('../constants');
+const { createSchema, fail, ok, checkString, checkEnum } = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 
-const checkRecipientSchema = z.object({
-  recipientIdentifier: z.string().trim().min(2, 'Recipient identifier is required'),
+const checkRecipientSchema = createSchema((body) => {
+  const recipientIdentifier = checkString(body.recipientIdentifier, { min: 2, patternMessage: 'Recipient identifier is required' });
+  if (recipientIdentifier.error) return fail('recipientIdentifier', 'Recipient identifier is required');
+  return ok({ recipientIdentifier: recipientIdentifier.value });
 });
 
-const trustSelectionSchema = z.object({
-  assessmentId: z.string().min(1),
-  trustSelection: z.enum(Object.values(TRUST_OPTIONS)),
+const trustSelectionSchema = createSchema((body) => {
+  const assessmentId = checkString(body.assessmentId, { min: 1 });
+  if (assessmentId.error) return fail('assessmentId', assessmentId.error);
+  const trustSelection = checkEnum(body.trustSelection, Object.values(TRUST_OPTIONS));
+  if (trustSelection.error) return fail('trustSelection', trustSelection.error);
+  return ok({ assessmentId: assessmentId.value, trustSelection: trustSelection.value });
 });
 
-const reportSchema = z.object({
-  targetIdentifier: z.string().trim().min(2, 'Target identifier is required'),
-  category: z.enum(['SCAM_IMPERSONATION', 'FAKE_MERCHANT_QR', 'PHISHING_REQUEST', 'NON_DELIVERY', 'SUSPICIOUS_ACTIVITY', 'OTHER']),
-  description: z.string().trim().min(10, 'Please provide at least 10 characters describing the issue').max(1000),
-  evidenceUrl: z.string().trim().max(2500000).optional(),
-  evidenceNote: z.string().trim().max(500).optional(),
+const reportSchema = createSchema((body) => {
+  const targetIdentifier = checkString(body.targetIdentifier, { min: 2, patternMessage: 'Target identifier is required' });
+  if (targetIdentifier.error) return fail('targetIdentifier', 'Target identifier is required');
+  const category = checkEnum(body.category, [
+    'SCAM_IMPERSONATION',
+    'FAKE_MERCHANT_QR',
+    'PHISHING_REQUEST',
+    'NON_DELIVERY',
+    'SUSPICIOUS_ACTIVITY',
+    'OTHER',
+  ]);
+  if (category.error) return fail('category', category.error);
+  const description = checkString(body.description, {
+    min: 10,
+    max: 1000,
+    patternMessage: 'Please provide at least 10 characters describing the issue',
+  });
+  if (description.error) return fail('description', description.error);
+  const evidenceUrl = checkString(body.evidenceUrl, { required: false, max: 2500000 });
+  if (evidenceUrl.error) return fail('evidenceUrl', evidenceUrl.error);
+  const evidenceNote = checkString(body.evidenceNote, { required: false, max: 500 });
+  return ok({
+    targetIdentifier: targetIdentifier.value,
+    category: category.value,
+    description: description.value,
+    evidenceUrl: evidenceUrl.value,
+    evidenceNote: evidenceNote.value,
+  });
 });
 
-const moderateSchema = z.object({
-  decision: z.enum([
+const moderateSchema = createSchema((body) => {
+  const decision = checkEnum(body.decision, [
     FRAUD_REPORT_STATUSES.UNDER_REVIEW,
     FRAUD_REPORT_STATUSES.VERIFIED_RISK,
     FRAUD_REPORT_STATUSES.DISMISSED,
     FRAUD_REPORT_STATUSES.APPEAL_UPHELD,
-  ]),
-  notes: z.string().trim().max(500).optional(),
+  ]);
+  if (decision.error) return fail('decision', decision.error);
+  const notes = checkString(body.notes, { required: false, max: 500 });
+  return ok({ decision: decision.value, notes: notes.value });
 });
 
 async function checkRecipient(req, res) {

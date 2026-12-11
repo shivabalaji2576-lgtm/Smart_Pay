@@ -29,6 +29,8 @@ router.get('/transactions', authorize(ROLES.ADMIN), adminController.listAllTrans
 router.get('/merchants', authorize(ROLES.ADMIN), adminController.listMerchants);
 router.patch('/merchants/:id/verify', authorize(ROLES.ADMIN), adminController.verifyMerchant);
 router.get('/audit-logs', authorize(ROLES.ADMIN), adminController.listAuditLogs);
+router.get('/sql-audit', authorize(ROLES.ADMIN), adminController.listSqlAuditLogs);
+router.delete('/sql-audit/:id', authorize(ROLES.ADMIN), adminController.deleteSqlAuditLog);
 router.get('/providers', authorize(ROLES.ADMIN), adminController.listProviders);
 router.patch('/providers/:id/toggle', authorize(ROLES.ADMIN), adminController.toggleProvider);
 router.get('/notification-templates', authorize(ROLES.ADMIN), adminController.listNotificationTemplates);

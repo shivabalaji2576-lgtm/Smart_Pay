@@ -20,6 +20,7 @@ const {
 } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { parsePagination } = require('../utils/helpers');
+const { getSqlAuditLogs, deleteSqlAuditLogById } = require('../config/sqliteDb');
 const { logAudit } = require('../services/auditService');
 const { createAndDispatchNotification } = require('../services/notificationService');
 
@@ -113,7 +114,7 @@ async function updateUserStatus(req, res) {
     throw new ApiError(400, 'Administrators cannot suspend or restrict their own account.', 'SELF_ACTION_BLOCKED');
   }
 
-  const user = await User.findByIdAndUpdate(req.params.id, { status }, { new: true });
+  const user = await User.findByIdAndUpdate(req.params.id, { status }, { returnDocument: 'after' });
   if (!user) throw new ApiError(404, 'User not found.', 'USER_NOT_FOUND');
 
   await createAndDispatchNotification({
@@ -184,7 +185,7 @@ async function verifyMerchant(req, res) {
   const merchant = await Merchant.findByIdAndUpdate(
     req.params.id,
     { verificationStatus: status },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!merchant) throw new ApiError(404, 'Merchant not found.', 'MERCHANT_NOT_FOUND');
 
@@ -275,6 +276,22 @@ async function updateNotificationTemplate(req, res) {
   res.json({ success: true, data: { template: tpl } });
 }
 
+async function listSqlAuditLogs(req, res) {
+  const logs = getSqlAuditLogs({
+    action: req.query.action || '',
+    limit: req.query.limit || 50,
+  });
+  res.json({ success: true, data: { logs } });
+}
+
+async function deleteSqlAuditLog(req, res) {
+  const deleted = deleteSqlAuditLogById(req.params.id);
+  if (!deleted) {
+    throw new ApiError(404, 'SQLite audit log record not found.', 'NOT_FOUND');
+  }
+  res.json({ success: true, message: 'SQLite audit log record deleted.' });
+}
+
 module.exports = {
   getDashboardStats,
   listUsers,
@@ -284,6 +301,8 @@ module.exports = {
   listMerchants,
   verifyMerchant,
   listAuditLogs,
+  listSqlAuditLogs,
+  deleteSqlAuditLog,
   listProviders,
   toggleProvider,
   listNotificationTemplates,

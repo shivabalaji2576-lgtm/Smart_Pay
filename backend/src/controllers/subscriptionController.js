@@ -1,42 +1,98 @@
-const { z } = require('zod');
 const subscriptionService = require('../services/subscriptionService');
+const {
+  createSchema,
+  fail,
+  ok,
+  checkString,
+  checkNumber,
+  checkEnum,
+  checkBoolean,
+} = require('../middleware/validate');
 const ApiError = require('../utils/ApiError');
 
-const createSubSchema = z
-  .object({
-    planCode: z.string().trim().max(60).optional(),
-    name: z.string().trim().min(2).max(120).optional(),
-    serviceProvider: z.string().trim().min(2).max(120).optional(),
-    category: z.string().trim().max(60).optional(),
-    amount: z.coerce.number().positive().max(50000).optional(),
-    billingFrequency: z.enum(['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
-    nextRenewalDate: z.string().optional(),
-    linkedBankAccountId: z.string().trim().optional(),
-    instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
-    postValidityAction: z.enum(['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY']).optional(),
-    maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
-    notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
-    retryOnFailure: z.boolean().optional(),
-    validUntil: z.string().optional(),
-    instructionNote: z.string().trim().max(300).optional(),
-    transactionPin: z.string().trim().max(10).optional(),
-    chargeFirstCycle: z.boolean().optional(),
-  })
-  .refine(
-    (d) => Boolean(d.planCode) || (Boolean(d.name) && Boolean(d.serviceProvider) && d.amount !== undefined),
-    { message: 'Provide either a subscription planCode or name, serviceProvider, and amount.' }
-  );
+const BILLING_FREQUENCIES = ['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY'];
+const INSTRUCTION_MODES = ['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL'];
+const POST_VALIDITY_CHOICES = ['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY'];
 
-const updateInstructionsSchema = z.object({
-  instructionMode: z.enum(['AUTO_EXECUTE', 'NOTIFY_BEFORE_DEBIT', 'MANUAL_APPROVAL']).optional(),
-  postValidityAction: z.enum(['CONTINUE_AUTOPAY', 'PAUSE_AUTOPAY', 'STOP_AFTER_VALIDITY']).optional(),
-  maxDebitAmount: z.coerce.number().positive().max(100000).optional(),
-  notifyBeforeDays: z.coerce.number().int().min(0).max(14).optional(),
-  retryOnFailure: z.boolean().optional(),
-  billingFrequency: z.enum(['WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
-  linkedBankAccountId: z.string().trim().nullable().optional(),
-  validUntil: z.string().optional(),
-  instructionNote: z.string().trim().max(300).optional(),
+const createSubSchema = createSchema((body) => {
+  const planCode = checkString(body.planCode, { required: false, max: 60 });
+  const name = checkString(body.name, { required: false, min: 2, max: 120 });
+  if (name.error) return fail('name', name.error);
+  const serviceProvider = checkString(body.serviceProvider, { required: false, min: 2, max: 120 });
+  if (serviceProvider.error) return fail('serviceProvider', serviceProvider.error);
+  const category = checkString(body.category, { required: false, max: 60 });
+  const amount = checkNumber(body.amount, { label: 'Amount', required: false, positive: true, max: 50000 });
+  if (amount.error) return fail('amount', amount.error);
+
+  const hasPlan = Boolean(planCode.value);
+  const hasCustom = Boolean(name.value && serviceProvider.value && amount.value !== undefined);
+  if (!hasPlan && !hasCustom) {
+    return fail('planCode', 'Provide either a subscription planCode or name, serviceProvider, and amount.');
+  }
+
+  const billingFrequency = checkEnum(body.billingFrequency, BILLING_FREQUENCIES, { required: false });
+  if (billingFrequency.error) return fail('billingFrequency', billingFrequency.error);
+  const instructionMode = checkEnum(body.instructionMode, INSTRUCTION_MODES, { required: false });
+  if (instructionMode.error) return fail('instructionMode', instructionMode.error);
+  const postValidityAction = checkEnum(body.postValidityAction, POST_VALIDITY_CHOICES, { required: false });
+  if (postValidityAction.error) return fail('postValidityAction', postValidityAction.error);
+
+  const maxDebitAmount = checkNumber(body.maxDebitAmount, { required: false, positive: true, max: 100000 });
+  if (maxDebitAmount.error) return fail('maxDebitAmount', maxDebitAmount.error);
+  const notifyBeforeDays = checkNumber(body.notifyBeforeDays, { required: false, integer: true, min: 0, max: 14 });
+  if (notifyBeforeDays.error) return fail('notifyBeforeDays', notifyBeforeDays.error);
+  const retryOnFailure = checkBoolean(body.retryOnFailure, { required: false });
+  if (retryOnFailure.error) return fail('retryOnFailure', retryOnFailure.error);
+  const chargeFirstCycle = checkBoolean(body.chargeFirstCycle, { required: false });
+  if (chargeFirstCycle.error) return fail('chargeFirstCycle', chargeFirstCycle.error);
+
+  return ok({
+    planCode: planCode.value,
+    name: name.value,
+    serviceProvider: serviceProvider.value,
+    category: category.value,
+    amount: amount.value,
+    billingFrequency: billingFrequency.value,
+    nextRenewalDate: checkString(body.nextRenewalDate, { required: false, trim: false }).value,
+    linkedBankAccountId: checkString(body.linkedBankAccountId, { required: false }).value,
+    instructionMode: instructionMode.value,
+    postValidityAction: postValidityAction.value,
+    maxDebitAmount: maxDebitAmount.value,
+    notifyBeforeDays: notifyBeforeDays.value,
+    retryOnFailure: retryOnFailure.value,
+    validUntil: checkString(body.validUntil, { required: false, trim: false }).value,
+    instructionNote: checkString(body.instructionNote, { required: false, max: 300 }).value,
+    transactionPin: checkString(body.transactionPin, { required: false, max: 10 }).value,
+    chargeFirstCycle: chargeFirstCycle.value,
+  });
+});
+
+const updateInstructionsSchema = createSchema((body) => {
+  const instructionMode = checkEnum(body.instructionMode, INSTRUCTION_MODES, { required: false });
+  if (instructionMode.error) return fail('instructionMode', instructionMode.error);
+  const postValidityAction = checkEnum(body.postValidityAction, POST_VALIDITY_CHOICES, { required: false });
+  if (postValidityAction.error) return fail('postValidityAction', postValidityAction.error);
+  const maxDebitAmount = checkNumber(body.maxDebitAmount, { required: false, positive: true, max: 100000 });
+  if (maxDebitAmount.error) return fail('maxDebitAmount', maxDebitAmount.error);
+  const notifyBeforeDays = checkNumber(body.notifyBeforeDays, { required: false, integer: true, min: 0, max: 14 });
+  if (notifyBeforeDays.error) return fail('notifyBeforeDays', notifyBeforeDays.error);
+  const retryOnFailure = checkBoolean(body.retryOnFailure, { required: false });
+  if (retryOnFailure.error) return fail('retryOnFailure', retryOnFailure.error);
+  const billingFrequency = checkEnum(body.billingFrequency, BILLING_FREQUENCIES, { required: false });
+  if (billingFrequency.error) return fail('billingFrequency', billingFrequency.error);
+
+  return ok({
+    instructionMode: instructionMode.value,
+    postValidityAction: postValidityAction.value,
+    maxDebitAmount: maxDebitAmount.value,
+    notifyBeforeDays: notifyBeforeDays.value,
+    retryOnFailure: retryOnFailure.value,
+    billingFrequency: billingFrequency.value,
+    linkedBankAccountId:
+      body.linkedBankAccountId === null ? null : checkString(body.linkedBankAccountId, { required: false }).value,
+    validUntil: checkString(body.validUntil, { required: false, trim: false }).value,
+    instructionNote: checkString(body.instructionNote, { required: false, max: 300 }).value,
+  });
 });
 
 async function listPlans(req, res) {

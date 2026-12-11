@@ -13,6 +13,7 @@ const { sendSms } = require('../integrations/smsService');
 const { ROLES, NOTIFICATION_CATEGORIES, MERCHANT_VERIFICATION_STATUSES } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateSmartPayId, generateOtp, hashToken, generateReference } = require('../utils/helpers');
+const { syncUserAndWalletToSqlite } = require('../config/sqliteDb');
 const { logAudit } = require('./auditService');
 const { createAndDispatchNotification } = require('./notificationService');
 
@@ -146,6 +147,17 @@ async function registerUser(payload, meta = {}) {
   await Wallet.create({
     userId: user._id,
     balance: 1000, // Simulated welcome wallet balance for educational testing
+    currency: 'INR',
+  });
+
+  syncUserAndWalletToSqlite({
+    mongoId: user._id,
+    fullName: user.fullName,
+    email: user.email,
+    mobile: user.mobile,
+    smartPayId: user.smartPayId,
+    role: user.role,
+    balance: 1000,
     currency: 'INR',
   });
 
@@ -720,7 +732,7 @@ async function startMobileSignup(mobileRaw) {
       simulatedBankBalance: null,
       expiresAt: new Date(now + 30 * 60 * 1000),
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   const smsResult = await sendSms({
@@ -907,6 +919,17 @@ async function provisionOnboardedAccount(pending, data, meta = {}) {
     userId: user._id,
     balance: 1000, // Simulated SmartPay starter balance shared with primary linked bank
     currency: 'INR',
+  });
+
+  syncUserAndWalletToSqlite({
+    mongoId: user._id,
+    fullName: user.fullName,
+    email: user.email,
+    mobile: user.mobile,
+    smartPayId: user.smartPayId,
+    role: user.role,
+    balance: wallet.balance,
+    currency: wallet.currency,
   });
 
   const linkedBank = await LinkedBankAccount.create({
@@ -1232,6 +1255,17 @@ async function verifyUnifiedMobileOtp(mobileRaw, otp, meta = {}) {
     userId: user._id,
     balance: 1000,
     currency: 'INR',
+  });
+
+  syncUserAndWalletToSqlite({
+    mongoId: user._id,
+    fullName: user.fullName,
+    email: user.email,
+    mobile: user.mobile,
+    smartPayId: user.smartPayId,
+    role: user.role,
+    balance: wallet.balance,
+    currency: wallet.currency,
   });
 
   const linkedBank = await LinkedBankAccount.create({

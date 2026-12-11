@@ -1,11 +1,9 @@
-const env = require('../config/env');
 const Wallet = require('../models/Wallet');
 const { Transaction } = require('../models/Transaction');
 const { BillPayment, RechargeTransaction } = require('../models/RechargeAndBill');
 const { Subscription } = require('../models/Subscription');
 const { Refund, Budget, ChatbotConversation } = require('../models/SupportAndGovernance');
 const { TRANSACTION_STATUSES } = require('../constants');
-const { logger } = require('../config/logger');
 
 /**
  * Strictly gathers financial context scoped ONLY to the authenticated userId.
@@ -204,84 +202,10 @@ function generateRuleBasedResponse(message, ctx, user) {
   );
 }
 
-async function callExternalAiProvider(message, ctx, user) {
-  if (!env.aiApiKey) return null;
-
-  const systemPrompt =
-    'You are SmartPay Assistant, a helpful, concise fintech financial assistant for an educational simulated payments app. ' +
-    'Rules: Only discuss the authenticated user data provided below. Never ask for passwords, OTPs, or UPI PINs. ' +
-    'Never claim you executed a payment or cancelled a subscription. Clearly note figures are from simulated SmartPay records.';
-
-  const contextSnapshot = JSON.stringify({
-    userName: user.fullName,
-    walletBalance: ctx.walletBalance,
-    totalMonthlySpending: ctx.totalMonthlySpending,
-    categoryBreakdown: ctx.categoryBreakdown,
-    recentTransactions: ctx.recentTransactions.slice(0, 5),
-    dueBills: ctx.dueBills.slice(0, 5),
-    subscriptions: ctx.subscriptions.slice(0, 5),
-    refunds: ctx.refunds.slice(0, 3),
-  });
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-
-  try {
-    const response = await fetch(`${env.aiApiBaseUrl.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.aiApiKey}`,
-      },
-      body: JSON.stringify({
-        model: env.aiModel,
-        temperature: 0.3,
-        max_tokens: 400,
-        messages: [
-          { role: 'system', content: `${systemPrompt}\n\nAuthenticated User Context:\n${contextSnapshot}` },
-          { role: 'user', content: message },
-        ],
-      }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`AI provider returned status ${response.status}`);
-    }
-    const json = await response.json();
-    const reply = json?.choices?.[0]?.message?.content;
-    return reply ? String(reply).trim() : null;
-  } catch (err) {
-    logger.warn('External AI provider unavailable; falling back to rule-based engine', {
-      error: err.message,
-    });
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function chatWithAssistant({ user, message, conversationId = null }) {
   const ctx = await buildUserFinancialContext(user._id);
-
-  // Never send sensitive actions to external LLM; handle rule guard first
-  const qLower = String(message || '').toLowerCase();
-  const isBlockedActionPrompt =
-    /\b(send|transfer|pay)\s+.*(\d+|rupees|inr|₹|money)\b/i.test(qLower) ||
-    /\b(cancel|stop|pause)\s+(my\s+)?subscription\b/i.test(qLower);
-
-  let reply = null;
-  let mode = 'RULE_BASED_FALLBACK';
-
-  if (!isBlockedActionPrompt && env.aiApiKey) {
-    reply = await callExternalAiProvider(message, ctx, user);
-    if (reply) mode = 'AI_PROVIDER';
-  }
-
-  if (!reply) {
-    reply = generateRuleBasedResponse(message, ctx, user);
-    mode = 'RULE_BASED_FALLBACK';
-  }
+  const mode = 'RULE_BASED_FALLBACK';
+  const reply = generateRuleBasedResponse(message, ctx, user);
 
   let convo;
   if (conversationId) {

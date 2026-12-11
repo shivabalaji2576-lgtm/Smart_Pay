@@ -1,44 +1,29 @@
-const nodemailer = require('nodemailer');
+const path = require('path');
 const env = require('../config/env');
 const { logger } = require('../config/logger');
+const { appendTextFileAsync } = require('../utils/fileStorage');
 
-let transporter = null;
+/**
+ * Simulated Email Dispatch Helper (No external SMTP library required)
+ * Records simulated notifications safely in app logs / local dev log file.
+ */
+async function sendEmail({ to, subject, text }) {
+  const maskedRecipient = to ? `${String(to).slice(0, 3)}***` : 'unknown';
 
-function getTransporter() {
-  if (transporter) return transporter;
-  if (env.smtpHost && env.smtpUser) {
-    transporter = nodemailer.createTransport({
-      host: env.smtpHost,
-      port: env.smtpPort,
-      secure: env.smtpSecure,
-      auth: {
-        user: env.smtpUser,
-        pass: env.smtpPass,
-      },
-    });
-  }
-  return transporter;
-}
-
-async function sendEmail({ to, subject, text, html }) {
-  const mailer = getTransporter();
-  if (!mailer) {
-    // Development / simulated mode: do not expose secrets/OTPs in logs
-    logger.info('Simulated email dispatched (no SMTP configured)', {
-      to: to ? `${to.slice(0, 3)}***` : 'unknown',
-      subject,
-    });
-    return { simulated: true, delivered: true };
+  if (env.nodeEnv !== 'test') {
+    const outboxPath = path.resolve(process.cwd(), 'logs', 'simulated-emails.log');
+    await appendTextFileAsync(
+      outboxPath,
+      JSON.stringify({ timestamp: new Date().toISOString(), to: maskedRecipient, subject, preview: String(text || '').slice(0, 120) })
+    ).catch(() => {});
   }
 
-  const info = await mailer.sendMail({
-    from: env.emailFrom,
-    to,
+  logger.info('Simulated email logged locally', {
+    to: maskedRecipient,
     subject,
-    text,
-    html,
   });
-  return { simulated: false, delivered: true, messageId: info.messageId };
+
+  return { simulated: true, delivered: true };
 }
 
 module.exports = { sendEmail };
