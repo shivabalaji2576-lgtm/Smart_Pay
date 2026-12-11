@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import jsQR from 'jsqr';
 import { BrowserQRCodeReader } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
-import { QrCode, Camera, Upload, ShieldCheck, AlertTriangle, ShieldAlert, ArrowRight, Download, SwitchCamera } from 'lucide-react';
+import { QrCode, Camera, Upload, ShieldCheck, ShieldAlert, ArrowRight, Download, SwitchCamera } from 'lucide-react';
 import api from '../services/api';
 import { Card, Badge } from '../components/common/UI';
 import {
@@ -51,11 +51,10 @@ const PRESET_QR_TESTS = [
     }),
   },
   {
-    label: 'Unknown Personal QR',
+    label: 'Unverified / Self-Made QR (Blocked)',
     payload: JSON.stringify({
-      protocol: 'SMARTPAY_QR_V1',
-      destination: 'priya3211@smartpay',
-      name: 'Priya Patel',
+      destination: 'custom999@fakeqr',
+      name: 'Self Created QR',
     }),
   },
   {
@@ -207,12 +206,10 @@ export default function ScanPayPage() {
         setResult(verified);
         loadHistory();
 
-        if (verified.status === 'VERIFIED_MERCHANT') {
-          toast.success('Verified SmartPay merchant QR');
-        } else if (verified.status === 'UNKNOWN_DESTINATION') {
-          toast(verified.bannerTitle || 'QR decoded — ready to pay', { icon: 'ℹ️' });
+        if (['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(verified.status) && verified.isVerifiedPaymentQr !== false && !verified.isSelfQr) {
+          toast.success(verified.bannerTitle || 'Verified payment QR');
         } else {
-          toast.error(verified.message || verified.bannerTitle || 'Warning: suspicious or invalid QR');
+          toast.error(verified.message || verified.bannerTitle || 'Unverified or invalid QR blocked');
         }
       } catch (err) {
         toast.error(err.response?.data?.message || 'Verification failed');
@@ -628,16 +625,21 @@ export default function ScanPayPage() {
     }
   }
 
-  const canProceed =
-    result && ['VERIFIED_MERCHANT', 'UNKNOWN_DESTINATION'].includes(result.status);
+  const canProceed = Boolean(
+    result &&
+      ['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(result.status) &&
+      result.isVerifiedPaymentQr !== false &&
+      !result.isSelfQr &&
+      result.decoded?.destination
+  );
 
   return (
     <StaggerContainer className="space-y-5">
       <StaggerItem>
         <div>
-          <h1 className="text-xl font-extrabold text-[var(--sp-text)]">QR Shield — Scan & Destination Verification</h1>
+          <h1 className="text-xl font-extrabold text-[var(--sp-text)]">QR Shield — Verified Payment Scanner</h1>
           <p className="text-xs text-[var(--sp-muted)]">
-            Detects swapped merchant QR stickers, suspicious destinations, and invalid payloads before payment.
+            Only verified Merchants, authorized Bank / UPI app QRs (PhonePe, GPay, Paytm, BHIM), BharatQR, and single-use SmartPay QRs are allowed — self-made and unverified QRs are blocked.
           </p>
         </div>
       </StaggerItem>
@@ -712,22 +714,16 @@ export default function ScanPayPage() {
                   </span>
                 </div>
                 <p className="break-all text-[var(--sp-muted)]">Destination: {personalQr.payload?.destination}</p>
-                {personalQr.status === 'INVALIDATED' && (
+                {personalQr.status === 'INVALIDATED' ? (
                   <p className="font-semibold text-[var(--sp-error-ink)]">
-                    Payment completed — this QR is now invalid. Click Generate My QR for a fresh code.
+                    Payment completed — this QR is now invalid. Click My QR for a fresh code.
+                  </p>
+                ) : (
+                  <p className="text-[11px] font-medium text-[var(--sp-primary-ink)]">
+                    Share this QR for others to pay you — scanning your own QR is blocked.
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRawPayload(personalQr.payloadString);
-                      verifyPayload(personalQr.payloadString, 'MANUAL_PAYLOAD');
-                    }}
-                    className="rounded-lg sp-btn-primary bg-[var(--sp-primary)] px-3 py-1 text-[11px] font-bold text-white"
-                  >
-                    Test Verify This QR
-                  </button>
                   <a
                     href={personalQr.qrDataUrl}
                     download="smartpay-qr.png"
@@ -850,19 +846,19 @@ export default function ScanPayPage() {
           {result && (
             <div
               className={`rounded-2xl border p-4 ${
-                result.status === 'VERIFIED_MERCHANT'
+                ['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(result.status) &&
+                result.isVerifiedPaymentQr !== false &&
+                !result.isSelfQr
                   ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40'
-                  : result.status === 'UNKNOWN_DESTINATION'
-                  ? 'border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40'
                   : 'border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  {result.status === 'VERIFIED_MERCHANT' ? (
+                  {['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR'].includes(result.status) &&
+                  result.isVerifiedPaymentQr !== false &&
+                  !result.isSelfQr ? (
                     <ShieldCheck className="h-5 w-5 text-[var(--sp-success-ink)]" />
-                  ) : result.status === 'UNKNOWN_DESTINATION' ? (
-                    <AlertTriangle className="h-5 w-5 text-[var(--sp-warning-ink)]" />
                   ) : (
                     <ShieldAlert className="h-5 w-5 text-[var(--sp-error-ink)]" />
                   )}
@@ -900,7 +896,7 @@ export default function ScanPayPage() {
               {canProceed && result.decoded?.destination && (
                 <MotionButton
                   onClick={() =>
-                    startQrPaymentFlow(result.log?.rawPayload || rawPayload, 'MANUAL_PAYLOAD', true)
+                    startQrPaymentFlow(result.log?.rawPayload || rawPayload, 'MANUAL_PAYLOAD', false)
                   }
                   disabled={verifying}
                   className="mt-3 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold"

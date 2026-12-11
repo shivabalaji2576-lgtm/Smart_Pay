@@ -922,13 +922,8 @@ async function createQrPaymentIntent({
     scanMethod,
   });
 
-  if (!verification.decoded) {
-    throw new ApiError(
-      400,
-      verification.message || 'This QR code is not a supported payment QR.',
-      verification.errorCode || 'UNSUPPORTED_QR',
-      { status: verification.status }
-    );
+  if (verification.isSelfQr) {
+    throw new ApiError(400, 'You cannot scan or pay your own QR code.', 'SELF_TRANSFER_DISALLOWED');
   }
 
   if (verification.isInvalidated) {
@@ -940,6 +935,47 @@ async function createQrPaymentIntent({
     );
   }
 
+  if (!verification.decoded) {
+    throw new ApiError(
+      400,
+      verification.message || 'This QR code is not a supported payment QR.',
+      verification.errorCode || 'UNSUPPORTED_QR',
+      { status: verification.status }
+    );
+  }
+
+  if (verification.status === QR_STATUSES.DESTINATION_MISMATCH) {
+    throw new ApiError(
+      403,
+      verification.warnings?.[0] || 'Destination does not match registered merchant details.',
+      'QR_DESTINATION_MISMATCH',
+      { status: verification.status }
+    );
+  }
+
+  if (verification.status === QR_STATUSES.REPORTED_SUSPICIOUS) {
+    throw new ApiError(
+      403,
+      verification.warnings?.[0] || 'This destination has verified suspicious reports and cannot be paid.',
+      'QR_REPORTED_SUSPICIOUS',
+      { status: verification.status }
+    );
+  }
+
+  if (
+    !verification.isVerifiedPaymentQr ||
+    ![QR_STATUSES.VERIFIED_MERCHANT, QR_STATUSES.VERIFIED_PAYMENT_QR].includes(verification.status)
+  ) {
+    throw new ApiError(
+      400,
+      verification.message ||
+        verification.warnings?.[0] ||
+        'Unverified or self-created QR blocked. Only verified Bank Account, UPI app (PhonePe/GPay/Paytm/BHIM), BharatQR, or verified SmartPay QRs can be scanned.',
+      verification.errorCode || 'UNVERIFIED_QR',
+      { status: verification.status }
+    );
+  }
+
   const decoded = verification.decoded;
   const target = await walletService.resolveRecipientTarget(decoded.destination, {
     allowExternal: true,
@@ -947,20 +983,7 @@ async function createQrPaymentIntent({
   });
 
   if (!target.isExternal && target.userId.equals(user._id)) {
-    throw new ApiError(400, 'You cannot pay your own SmartPay QR code.', 'SELF_TRANSFER_DISALLOWED');
-  }
-
-  // Flag QR Shield alerts cleanly before automatically proceeding to Payment Details unless confirmed
-  if (
-    (verification.status === QR_STATUSES.DESTINATION_MISMATCH ||
-      verification.status === QR_STATUSES.REPORTED_SUSPICIOUS) &&
-    !allowRiskyProceed
-  ) {
-    return {
-      requiresShieldReview: true,
-      verification,
-      intent: null,
-    };
+    throw new ApiError(400, 'You cannot scan or pay your own SmartPay QR code.', 'SELF_TRANSFER_DISALLOWED');
   }
 
   const wallet = await walletService.getWalletByUserId(user._id);

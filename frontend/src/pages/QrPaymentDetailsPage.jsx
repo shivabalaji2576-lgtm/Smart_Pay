@@ -180,9 +180,9 @@ export default function QrPaymentDetailsPage() {
               {intent.isVerifiedMerchant ? (
                 <Badge tone="success">Verified Merchant</Badge>
               ) : intent.isExternalRecipient ? (
-                <Badge tone="warning">Simulated External UPI</Badge>
+                <Badge tone="success">Verified Bank / UPI QR</Badge>
               ) : (
-                <Badge tone="indigo">SmartPay User</Badge>
+                <Badge tone="indigo">Verified SmartPay QR</Badge>
               )}
             </div>
           </div>

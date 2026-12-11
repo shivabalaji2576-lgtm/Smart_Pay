@@ -26,7 +26,7 @@ export function formatDate(dateStr) {
 export function getStatusTone(status) {
   const s = String(status || '').toUpperCase();
   if (
-    ['SUCCESS', 'ACTIVE', 'VERIFIED', 'VERIFIED_MERCHANT', 'COMPLETED', 'PAID', 'LOW_RISK', 'RESOLVED', 'APPROVED', 'APPEAL_UPHELD'].includes(s)
+    ['SUCCESS', 'ACTIVE', 'VERIFIED', 'VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR', 'COMPLETED', 'PAID', 'LOW_RISK', 'RESOLVED', 'APPROVED', 'APPEAL_UPHELD'].includes(s)
   ) {
     return 'success';
   }

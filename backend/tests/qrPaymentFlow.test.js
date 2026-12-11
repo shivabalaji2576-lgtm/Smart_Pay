@@ -85,6 +85,63 @@ describe('QR Scanner Decoding, Standard UPI Parsing & End-to-End QR Payment Flow
       expect(res.body.data.decoded).toBeTruthy();
     }
 
+    // Rejects unverified, self-created, unsigned, plain-ID, mobile, URL, and fake-handle QRs
+    const rejectedPayloads = [
+      '9876543211',
+      'tel:9876543211',
+      'user@gmail.com',
+      'https://example.com/pay?pa=shop@ybl',
+      JSON.stringify({ destination: 'priya3211@smartpay', name: 'Self Crafted' }),
+      JSON.stringify({ protocol: 'SMARTPAY_QR_V1', destination: 'priya3211@smartpay', name: 'Forged' }),
+      'upi://pay?pa=scammer@fakehandle&pn=Fake%20Merchant',
+      'upi://pay?pa=nonexistent999@smartpay&pn=Ghost',
+    ];
+    for (const rawPayload of rejectedPayloads) {
+      const blocked = await request(app)
+        .post('/api/payments/qr-intents')
+        .set('Authorization', `Bearer ${aaravToken}`)
+        .send({ rawPayload, scanMethod: 'CAMERA' });
+      expect(blocked.status).toBe(400);
+    }
+
+    // Swapped and suspicious QRs are strictly blocked even if allowRiskyProceed is passed
+    const swappedBlocked = await request(app)
+      .post('/api/payments/qr-intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        rawPayload: JSON.stringify({
+          protocol: 'SMARTPAY_QR_V1',
+          destination: 'priya3211@smartpay',
+          merchantName: 'FreshMart Organics Pvt Ltd',
+          qrDestinationId: 'QR-DEST-FRESHMART-001',
+        }),
+        allowRiskyProceed: true,
+      });
+    expect(swappedBlocked.status).toBe(403);
+    expect(swappedBlocked.body.code).toBe('QR_DESTINATION_MISMATCH');
+
+    const suspiciousBlocked = await request(app)
+      .post('/api/payments/qr-intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        rawPayload: 'upi://pay?pa=scamalert0001@smartpay&pn=Lucky%20Claim',
+        allowRiskyProceed: true,
+      });
+    expect(suspiciousBlocked.status).toBe(403);
+    expect(suspiciousBlocked.body.code).toBe('QR_REPORTED_SUSPICIOUS');
+
+    // Authorized bank-account IFSC & BharatQR payment QRs succeed cleanly
+    const bankIfscQr = await request(app)
+      .post('/api/payments/qr-intents')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({
+        rawPayload: 'upi://pay?pa=1234567890@SBIN0001234.ifsc.npci&pn=Bank%20Account%20Merchant',
+        scanMethod: 'CAMERA',
+      });
+    expect(bankIfscQr.status).toBe(201);
+    expect(bankIfscQr.body.data.verification.status).toBe('VERIFIED_PAYMENT_QR');
+    expect(bankIfscQr.body.data.verification.isVerifiedPaymentQr).toBe(true);
+
     // Unsupported valid non-payment QR (plain website URL, Wi-Fi QR)
     const unsupportedWeb = await request(app)
       .post('/api/payments/qr-intents')
@@ -120,16 +177,18 @@ describe('QR Scanner Decoding, Standard UPI Parsing & End-to-End QR Payment Flow
     const startPriya = (await Wallet.findOne({ userId: priyaUser._id })).balance;
     const startAarav = (await Wallet.findOne({ userId: aaravUser._id })).balance;
 
-    // 1. Scan Aarav's SmartPay QR as Priya
+    // 1. Generate Aarav's real server-issued single-use SmartPay QR and scan it as Priya
+    const aaravQrRes = await request(app)
+      .post('/api/qr/generate')
+      .set('Authorization', `Bearer ${aaravToken}`)
+      .send({});
+    expect(aaravQrRes.status).toBe(200);
+
     const createRes = await request(app)
       .post('/api/payments/qr-intents')
       .set('Authorization', `Bearer ${priyaToken}`)
       .send({
-        rawPayload: JSON.stringify({
-          protocol: 'SMARTPAY_QR_V1',
-          destination: aaravUser.smartPayId,
-          name: aaravUser.fullName,
-        }),
+        rawPayload: aaravQrRes.body.data.payloadString,
         scanMethod: 'CAMERA',
       });
     expect(createRes.status).toBe(201);

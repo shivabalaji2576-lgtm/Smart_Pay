@@ -266,7 +266,8 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
       .send({ rawPayload: priyaQrGen.body.data.payloadString });
     expect(scanCreatedBeforePay.status).toBe(200);
     expect(scanCreatedBeforePay.body.data.decoded.qrToken).toBe(createdQrToken);
-    expect(['VERIFIED_MERCHANT', 'UNKNOWN_DESTINATION']).toContain(scanCreatedBeforePay.body.data.status);
+    expect(['VERIFIED_MERCHANT', 'VERIFIED_PAYMENT_QR']).toContain(scanCreatedBeforePay.body.data.status);
+    expect(scanCreatedBeforePay.body.data.isVerifiedPaymentQr).toBe(true);
 
     // Aarav sets his transaction PIN, enters ₹80 payment and completes 7-step send money using qrToken
     await request(app)

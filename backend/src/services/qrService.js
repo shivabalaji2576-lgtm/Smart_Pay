@@ -81,12 +81,20 @@ function parseEmvCoQr(trimmed) {
     return null;
   }
   const mcc = String(rootTags['52'] || '').trim();
+  if (rootTags['53'] && rootTags['53'] !== '356') return null;
+  if (rootTags['58'] && rootTags['58'].toUpperCase() !== 'IN') return null;
+  if (rootTags['63'] && !/^[0-9A-Fa-f]{4}$/.test(rootTags['63'])) return null;
   const currency = rootTags['53'] === '356' ? 'INR' : 'INR';
   const addData = rootTags['62'] ? parseEmvTlv(rootTags['62']) : null;
   const refId = String(addData?.['01'] || addData?.['05'] || '').trim();
 
   const destination = String(vpaOrId || (merchantName ? merchantName.toLowerCase().replace(/\s+/g, '.') + '@bharatqr' : '')).trim().toLowerCase();
   if (!destination || destination.length < 3) return null;
+
+  const hasValidNpciOrHandle =
+    gui.toLowerCase().includes('npci') ||
+    (VPA_REGEX.test(destination) && isAuthorizedUpiHandle(destination));
+  if (!hasValidNpciOrHandle) return null;
 
   return {
     valid: true,
@@ -121,6 +129,40 @@ const SUPPORTED_UPI_SCHEMES = new Set([
   'amazonpay',
   'cred',
 ]);
+const AUTHORIZED_UPI_HANDLES = new Set([
+  'ybl', 'ibl', 'axl',
+  'okaxis', 'okhdfcbank', 'okicici', 'oksbi',
+  'paytm', 'ptsbi', 'pthdfc', 'ptaxis', 'ptyes', 'ptybl',
+  'apl', 'yapl', 'rapl',
+  'upi', 'bhim', 'bharatpe', 'bharatqr', 'bqr', 'cred', 'credbank',
+  'freecharge', 'ikwik', 'mobikwik', 'fam', 'fampay', 'superyes',
+  'slice', 'sliceaxis', 'naviaxis', 'navi', 'jupiteraxis', 'fi', 'epifi',
+  'groww', 'growwpay', 'pingpay', 'payzapp', 'whatsapp',
+  'waaxis', 'wahdfcbank', 'waicici', 'wasbi', 'payu', 'razorpay', 'cashfree',
+  'pine', 'pinelabs', 'bajaj', 'bajajfinserv', 'fkaxis',
+  'sbi', 'sbmb', 'icici', 'icicibank', 'myicici', 'pockets', 'eazypay',
+  'hdfc', 'hdfcbank', 'axis', 'axisbank', 'axb',
+  'kotak', 'kotakbank', 'kmbl', 'kaypay', 'kmb',
+  'indus', 'indusind', 'yesbank', 'yesbankltd', 'yespay',
+  'barodampay', 'bob', 'federal', 'fbl', 'aubank', 'sib', 'southindianbank',
+  'kvb', 'karurvysya', 'tmb', 'citi', 'hsbc', 'sc',
+  'idfc', 'idfcbank', 'idfcfirst', 'idbi', 'idbibank', 'rbl', 'bandhan', 'bandhanbank',
+  'pnb', 'boi', 'unionbank', 'uboi', 'cnrb', 'canara', 'mahb', 'bom',
+  'indianbank', 'iob', 'uco', 'cbi', 'psb', 'kbl', 'karb', 'dcb', 'csb',
+  'cub', 'cityunionbank', 'jkbank', 'jkb', 'ujjivan', 'equitas', 'jana', 'nsdl',
+  'airtel', 'airtelpaymentsbank', 'jio', 'jiopay', 'postbank', 'ippb', 'dbs',
+  'suryoday', 'utkarsh', 'esaf', 'nkgsb', 'tjsb', 'cosmos', 'saraswat', 'abhyudaya',
+  'smartpay', 'spay',
+]);
+
+function isAuthorizedUpiHandle(vpa) {
+  const parts = String(vpa || '').trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const handle = parts[1];
+  if (!handle) return false;
+  if (handle.endsWith('.ifsc.npci')) return true;
+  return AUTHORIZED_UPI_HANDLES.has(handle);
+}
 
 function extractUpiFieldsFromUrl(url, scheme = 'upi') {
   const paRaw = getParamCI(url.searchParams, ['pa', 'vpa', 'upi', 'to']);
@@ -130,6 +172,14 @@ function extractUpiFieldsFromUrl(url, scheme = 'upi') {
       valid: false,
       errorCode: 'MALFORMED_QR',
       reason: 'Invalid QR code. Please scan again.',
+    };
+  }
+  if (!isAuthorizedUpiHandle(pa)) {
+    return {
+      valid: false,
+      errorCode: 'UNVERIFIED_QR',
+      reason:
+        'Unverified QR code blocked. Only verified bank, UPI app (PhonePe, GPay, Paytm, BHIM), BharatQR, or SmartPay payment QRs are allowed.',
     };
   }
 
@@ -187,11 +237,19 @@ function parseQrPayload(rawPayload) {
     };
   }
 
-  // 1. SmartPay JSON QR format
+  // 1. SmartPay JSON QR format (strictly requires SMARTPAY_QR_V1 protocol)
   if (trimmed.startsWith('{')) {
     try {
       const obj = JSON.parse(trimmed);
-      const rawDest = obj.destination || obj.smartPayId || obj.upiId || obj.vpa || obj.pa || obj.mobile || obj.account;
+      if (obj.protocol !== 'SMARTPAY_QR_V1') {
+        return {
+          valid: false,
+          errorCode: 'UNVERIFIED_QR',
+          reason:
+            'Unverified or self-created QR code blocked. Only verified bank, UPI app, BharatQR, or SmartPay payment QRs can be scanned.',
+        };
+      }
+      const rawDest = obj.destination || obj.smartPayId || obj.upiId || obj.vpa || obj.pa;
       if (!rawDest || typeof rawDest !== 'string') {
         return {
           valid: false,
@@ -229,9 +287,9 @@ function parseQrPayload(rawPayload) {
         transactionReference: tr,
         note: tn || tr,
         qrToken: obj.qrToken ? String(obj.qrToken).trim() : null,
-        isCentralAuthorized: Boolean(obj.protocol === 'SMARTPAY_QR_V1'),
-        schemeLabel: obj.qrToken ? 'SmartPay Created Payment QR (Single-Use)' : 'SmartPay Payment QR',
-        type: obj.type || 'SMARTPAY_JSON',
+        isCentralAuthorized: Boolean(obj.qrToken),
+        schemeLabel: obj.qrToken ? 'Verified SmartPay Payment QR (Single-Use)' : 'SmartPay Merchant QR',
+        type: 'SMARTPAY_JSON',
       };
     } catch {
       return {
@@ -276,26 +334,13 @@ function parseQrPayload(rawPayload) {
     };
   }
 
-  // 4. Web URL carrying UPI query params (e.g. https://.../pay?pa=...&pn=...) vs plain website QR
+  // 4. Reject generic web URLs (bank/UPI QRs never use plain http/https website URLs)
   if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const url = new URL(trimmed);
-      const pa = getParamCI(url.searchParams, ['pa', 'upi', 'to', 'vpa']);
-      if (pa) {
-        return extractUpiFieldsFromUrl(url, 'https');
-      }
-      return {
-        valid: false,
-        errorCode: 'UNSUPPORTED_QR',
-        reason: 'This QR code is not a supported payment QR.',
-      };
-    } catch {
-      return {
-        valid: false,
-        errorCode: 'MALFORMED_QR',
-        reason: 'Invalid QR code. Please scan again.',
-      };
-    }
+    return {
+      valid: false,
+      errorCode: 'UNSUPPORTED_QR',
+      reason: 'This QR code is not a supported payment QR.',
+    };
   }
 
   // 5. Direct SmartPay/UPI identifier string, tel: URI, or 10-digit mobile number
@@ -446,6 +491,7 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
     });
     return {
       status: QR_STATUSES.INVALID_QR,
+      isVerifiedPaymentQr: false,
       errorCode: parsed.errorCode || 'UNSUPPORTED_QR',
       bannerTitle: msg,
       message: msg,
@@ -477,6 +523,7 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
       });
       return {
         status: QR_STATUSES.INVALID_QR,
+        isVerifiedPaymentQr: false,
         isInvalidated: true,
         bannerTitle: 'QR Code Invalid (Already Used)',
         warnings,
@@ -526,6 +573,7 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
     return {
       status: QR_STATUSES.REPORTED_SUSPICIOUS,
+      isVerifiedPaymentQr: false,
       bannerTitle: 'This destination has suspicious reports',
       warnings,
       decoded: parsed,
@@ -588,10 +636,45 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
     return {
       status: QR_STATUSES.DESTINATION_MISMATCH,
+      isVerifiedPaymentQr: false,
       bannerTitle: 'Destination does not match registered merchant details',
       warnings,
       decoded: parsed,
       registeredMerchant: merchantByName || merchantByDest,
+      log,
+    };
+  }
+
+  // Resolve SmartPay user account if destination targets SmartPay
+  const registeredUser = await User.findOne({
+    $or: [{ smartPayId: destination }, { upiStyleId: destination }, { mobile: destination }],
+  }).select('fullName smartPayId upiStyleId mobile isVerified');
+
+  const isSelfQr = Boolean(registeredUser && registeredUser._id.equals(userId));
+  if (isSelfQr) {
+    const selfMsg = 'You cannot scan or pay your own QR code.';
+    warnings.push(selfMsg);
+    const log = await QrVerificationLog.create({
+      userId,
+      rawPayload: String(rawPayload).slice(0, 1000),
+      decodedDestination: destination,
+      claimedMerchantName: claimedName || registeredUser.fullName || '',
+      status: QR_STATUSES.INVALID_QR,
+      warnings,
+      amount: parsed.amount,
+      scanMethod,
+    });
+
+    return {
+      status: QR_STATUSES.INVALID_QR,
+      isSelfQr: true,
+      isVerifiedPaymentQr: false,
+      errorCode: 'SELF_TRANSFER_DISALLOWED',
+      bannerTitle: selfMsg,
+      message: selfMsg,
+      warnings,
+      decoded: parsed,
+      registeredUser,
       log,
     };
   }
@@ -611,6 +694,7 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
 
     return {
       status: QR_STATUSES.VERIFIED_MERCHANT,
+      isVerifiedPaymentQr: true,
       bannerTitle: 'Verified merchant destination',
       warnings: [],
       decoded: parsed,
@@ -619,42 +703,112 @@ async function verifyQrPayload({ userId, rawPayload, expectedMerchantName = '', 
     };
   }
 
-  // Valid personal, external, or central authorized payment QR
-  const registeredUser = await User.findOne({
-    $or: [{ smartPayId: destination }, { upiStyleId: destination }],
-  }).select('fullName smartPayId isVerified');
+  // Block unsigned / manually crafted SmartPay JSON QRs that have neither verified merchant nor server-issued qrToken
+  if (parsed.type === 'SMARTPAY_JSON' && !parsed.qrToken) {
+    const unsignedMsg =
+      'Unverified or self-created SmartPay QR blocked. Personal SmartPay QRs must contain an active server-issued payment QR token.';
+    warnings.push(unsignedMsg);
+    const log = await QrVerificationLog.create({
+      userId,
+      rawPayload: String(rawPayload).slice(0, 1000),
+      decodedDestination: destination,
+      claimedMerchantName: claimedName || registeredUser?.fullName || '',
+      status: QR_STATUSES.INVALID_QR,
+      warnings,
+      amount: parsed.amount,
+      scanMethod,
+    });
 
-  if (parsed.isCentralAuthorized) {
-    warnings.push(
-      registeredUser
-        ? `${parsed.schemeLabel || 'Authorized Payment QR'} (${registeredUser.fullName}). Confirm recipient name and enter payment amount.`
-        : `${parsed.schemeLabel || 'Central Authorized Payment QR'} decoded. Enter payment amount to pay ${claimedName || destination}.`
-    );
-  } else {
-    warnings.push(
-      registeredUser
-        ? `Personal SmartPay account (${registeredUser.fullName}). Not a registered business merchant — confirm recipient identity before paying.`
-        : 'Unknown destination: no verified merchant record found in the simulated registry. Do not assume merchant authenticity without checking.'
-    );
+    return {
+      status: QR_STATUSES.INVALID_QR,
+      isVerifiedPaymentQr: false,
+      errorCode: 'UNVERIFIED_QR',
+      bannerTitle: 'Unverified QR Code Blocked',
+      message: unsignedMsg,
+      warnings,
+      decoded: parsed,
+      registeredUser: registeredUser || null,
+      log,
+    };
   }
 
+  // If destination uses @smartpay/@spay inside a UPI URI, require an actual registered SmartPay account
+  if (
+    (destination.endsWith('@smartpay') || destination.endsWith('@spay')) &&
+    !registeredUser
+  ) {
+    const unregMsg = 'Unverified SmartPay handle: no registered account or verified merchant exists.';
+    warnings.push(unregMsg);
+    const log = await QrVerificationLog.create({
+      userId,
+      rawPayload: String(rawPayload).slice(0, 1000),
+      decodedDestination: destination,
+      claimedMerchantName: claimedName,
+      status: QR_STATUSES.INVALID_QR,
+      warnings,
+      amount: parsed.amount,
+      scanMethod,
+    });
+
+    return {
+      status: QR_STATUSES.INVALID_QR,
+      isVerifiedPaymentQr: false,
+      errorCode: 'UNVERIFIED_QR',
+      bannerTitle: 'Unverified QR Code Blocked',
+      message: unregMsg,
+      warnings,
+      decoded: parsed,
+      log,
+    };
+  }
+
+  // Bare string IDs or raw mobile numbers are NOT verified payment QRs
+  if (!parsed.isCentralAuthorized) {
+    warnings.push(
+      'Unverified QR (plain ID or mobile number): only verified Bank Account, UPI app (PhonePe/GPay/Paytm/BHIM), BharatQR, or verified SmartPay QRs can be scanned to pay.'
+    );
+    const log = await QrVerificationLog.create({
+      userId,
+      rawPayload: String(rawPayload).slice(0, 1000),
+      decodedDestination: destination,
+      claimedMerchantName: claimedName || registeredUser?.fullName || '',
+      status: QR_STATUSES.UNKNOWN_DESTINATION,
+      warnings,
+      amount: parsed.amount,
+      scanMethod,
+    });
+
+    return {
+      status: QR_STATUSES.UNKNOWN_DESTINATION,
+      isVerifiedPaymentQr: false,
+      errorCode: 'UNVERIFIED_QR',
+      bannerTitle: 'Unverified QR Blocked — Not a Payment QR',
+      warnings,
+      decoded: parsed,
+      registeredUser: registeredUser || null,
+      log,
+    };
+  }
+
+  // Verified Bank / UPI Payment App QR (PhonePe, GPay, Paytm, BHIM, BharatQR) or server-issued SmartPay QR
   const log = await QrVerificationLog.create({
     userId,
     rawPayload: String(rawPayload).slice(0, 1000),
     decodedDestination: destination,
     claimedMerchantName: claimedName || registeredUser?.fullName || '',
-    status: QR_STATUSES.UNKNOWN_DESTINATION,
-    warnings,
+    status: QR_STATUSES.VERIFIED_PAYMENT_QR,
+    warnings: [],
     amount: parsed.amount,
     scanMethod,
   });
 
   return {
-    status: QR_STATUSES.UNKNOWN_DESTINATION,
-    bannerTitle: parsed.isCentralAuthorized
-      ? parsed.schemeLabel || 'Authorized Payment QR'
-      : 'Unknown destination',
-    warnings,
+    status: QR_STATUSES.VERIFIED_PAYMENT_QR,
+    isVerifiedPaymentQr: true,
+    bannerTitle: parsed.qrToken
+      ? 'Verified SmartPay Payment QR (Single-Use)'
+      : parsed.schemeLabel || 'Verified Bank / UPI Payment QR',
+    warnings: [],
     decoded: parsed,
     registeredUser: registeredUser || null,
     log,

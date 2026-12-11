@@ -46,17 +46,54 @@ function parseEmvTlv(raw) {
   return i === raw.length ? tags : null;
 }
 
+const AUTHORIZED_UPI_HANDLES = new Set([
+  'ybl', 'ibl', 'axl',
+  'okaxis', 'okhdfcbank', 'okicici', 'oksbi',
+  'paytm', 'ptsbi', 'pthdfc', 'ptaxis', 'ptyes', 'ptybl',
+  'apl', 'yapl', 'rapl',
+  'upi', 'bhim', 'bharatpe', 'bharatqr', 'bqr', 'cred', 'credbank',
+  'freecharge', 'ikwik', 'mobikwik', 'fam', 'fampay', 'superyes',
+  'slice', 'sliceaxis', 'naviaxis', 'navi', 'jupiteraxis', 'fi', 'epifi',
+  'groww', 'growwpay', 'pingpay', 'payzapp', 'whatsapp',
+  'waaxis', 'wahdfcbank', 'waicici', 'wasbi', 'payu', 'razorpay', 'cashfree',
+  'pine', 'pinelabs', 'bajaj', 'bajajfinserv', 'fkaxis',
+  'sbi', 'sbmb', 'icici', 'icicibank', 'myicici', 'pockets', 'eazypay',
+  'hdfc', 'hdfcbank', 'axis', 'axisbank', 'axb',
+  'kotak', 'kotakbank', 'kmbl', 'kaypay', 'kmb',
+  'indus', 'indusind', 'yesbank', 'yesbankltd', 'yespay',
+  'barodampay', 'bob', 'federal', 'fbl', 'aubank', 'sib', 'southindianbank',
+  'kvb', 'karurvysya', 'tmb', 'citi', 'hsbc', 'sc',
+  'idfc', 'idfcbank', 'idfcfirst', 'idbi', 'idbibank', 'rbl', 'bandhan', 'bandhanbank',
+  'pnb', 'boi', 'unionbank', 'uboi', 'cnrb', 'canara', 'mahb', 'bom',
+  'indianbank', 'iob', 'uco', 'cbi', 'psb', 'kbl', 'karb', 'dcb', 'csb',
+  'cub', 'cityunionbank', 'jkbank', 'jkb', 'ujjivan', 'equitas', 'jana', 'nsdl',
+  'airtel', 'airtelpaymentsbank', 'jio', 'jiopay', 'postbank', 'ippb', 'dbs',
+  'suryoday', 'utkarsh', 'esaf', 'nkgsb', 'tjsb', 'cosmos', 'saraswat', 'abhyudaya',
+  'smartpay', 'spay',
+]);
+
+function isAuthorizedUpiHandle(vpa) {
+  const parts = String(vpa || '').trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const handle = parts[1];
+  if (!handle) return false;
+  if (handle.endsWith('.ifsc.npci')) return true;
+  return AUTHORIZED_UPI_HANDLES.has(handle);
+}
+
 function parseEmvCoQr(trimmed) {
   if (!trimmed.startsWith('000201')) return null;
   const rootTags = parseEmvTlv(trimmed);
   if (!rootTags || rootTags['00'] !== '01') return null;
 
   let vpaOrId = '';
+  let gui = '';
   for (let code = 26; code <= 51; code++) {
     const key = String(code).padStart(2, '0');
     if (!rootTags[key]) continue;
     const subTags = parseEmvTlv(rootTags[key]);
     if (subTags) {
+      gui = gui || subTags['00'] || '';
       vpaOrId = subTags['01'] || subTags['02'] || subTags['03'] || vpaOrId;
     } else if (!vpaOrId) {
       vpaOrId = rootTags[key];
@@ -70,6 +107,9 @@ function parseEmvCoQr(trimmed) {
     return null;
   }
   const mcc = String(rootTags['52'] || '').trim();
+  if (rootTags['53'] && rootTags['53'] !== '356') return null;
+  if (rootTags['58'] && rootTags['58'].toUpperCase() !== 'IN') return null;
+  if (rootTags['63'] && !/^[0-9A-Fa-f]{4}$/.test(rootTags['63'])) return null;
   const addData = rootTags['62'] ? parseEmvTlv(rootTags['62']) : null;
   const refId = String(addData?.['01'] || addData?.['05'] || '').trim();
   const destination = String(
@@ -79,6 +119,11 @@ function parseEmvCoQr(trimmed) {
     .toLowerCase();
 
   if (!destination || destination.length < 3) return null;
+
+  const hasValidNpciOrHandle =
+    gui.toLowerCase().includes('npci') ||
+    (VPA_REGEX.test(destination) && isAuthorizedUpiHandle(destination));
+  if (!hasValidNpciOrHandle) return null;
 
   return {
     valid: true,
@@ -102,6 +147,14 @@ function extractUpiUrlFields(url, scheme = 'upi') {
       valid: false,
       errorCode: 'MALFORMED_QR',
       errorMessage: 'Invalid QR code. Please scan again.',
+    };
+  }
+  if (!isAuthorizedUpiHandle(pa)) {
+    return {
+      valid: false,
+      errorCode: 'UNVERIFIED_QR',
+      errorMessage:
+        'Unverified QR code blocked. Only verified Bank, UPI app (PhonePe, GPay, Paytm, BHIM), BharatQR, or SmartPay payment QRs are allowed.',
     };
   }
 
@@ -146,12 +199,19 @@ export function parsePaymentQrClient(rawPayload) {
     };
   }
 
-  // 1. SmartPay JSON QR
+  // 1. SmartPay JSON QR (strictly requires SMARTPAY_QR_V1)
   if (trimmed.startsWith('{')) {
     try {
       const obj = JSON.parse(trimmed);
-      const rawDest =
-        obj.destination || obj.smartPayId || obj.upiId || obj.vpa || obj.pa || obj.mobile || obj.account;
+      if (obj.protocol !== 'SMARTPAY_QR_V1') {
+        return {
+          valid: false,
+          errorCode: 'UNVERIFIED_QR',
+          errorMessage:
+            'Unverified or self-created QR code blocked. Only verified Bank, UPI app, BharatQR, or SmartPay payment QRs can be scanned.',
+        };
+      }
+      const rawDest = obj.destination || obj.smartPayId || obj.upiId || obj.vpa || obj.pa;
       if (!rawDest || typeof rawDest !== 'string') {
         return {
           valid: false,
@@ -224,58 +284,23 @@ export function parsePaymentQrClient(rawPayload) {
     };
   }
 
-  // 4. Web URL (with pa query param vs unsupported general URL)
+  // 4. Reject generic web URLs (bank/UPI QRs never use http/https URLs)
   if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const url = new URL(trimmed);
-      const pa = getParamCI(url.searchParams, ['pa', 'vpa', 'upi', 'to']);
-      if (pa) {
-        return extractUpiUrlFields(url, 'https');
-      }
-      return {
-        valid: false,
-        errorCode: 'UNSUPPORTED_QR',
-        errorMessage: 'This QR code is not a supported payment QR.',
-      };
-    } catch {
-      return {
-        valid: false,
-        errorCode: 'MALFORMED_QR',
-        errorMessage: 'Invalid QR code. Please scan again.',
-      };
-    }
-  }
-
-  // 5. Direct UPI ID / SmartPay ID
-  if (VPA_REGEX.test(trimmed)) {
     return {
-      valid: true,
-      pa: trimmed.toLowerCase(),
-      pn: '',
-      am: null,
-      isFixedAmount: false,
-      cu: 'INR',
-      tn: '',
-      tr: '',
-      mc: '',
-      scheme: 'vpa',
+      valid: false,
+      errorCode: 'UNSUPPORTED_QR',
+      errorMessage: 'This QR code is not a supported payment QR.',
     };
   }
 
-  // 6. Mobile number QR
+  // 5. Reject plain text UPI/email IDs or raw mobile numbers (not verified payment QRs)
   const telClean = trimmed.replace(/^tel:/i, '').replace(/[\s()-]/g, '');
-  if (/^(?:\+?91)?[6-9]\d{9}$/.test(telClean)) {
+  if (VPA_REGEX.test(trimmed) || /^(?:\+?91)?[6-9]\d{9}$/.test(telClean)) {
     return {
-      valid: true,
-      pa: telClean.slice(-10),
-      pn: '',
-      am: null,
-      isFixedAmount: false,
-      cu: 'INR',
-      tn: '',
-      tr: '',
-      mc: '',
-      scheme: 'mobile',
+      valid: false,
+      errorCode: 'UNVERIFIED_QR',
+      errorMessage:
+        'Unverified QR (plain ID/number) blocked. Only verified Bank Account, UPI app (PhonePe, GPay, Paytm, BHIM), BharatQR, or SmartPay payment QRs can be scanned.',
     };
   }
 
