@@ -142,6 +142,28 @@ describe('Authentication, Refresh Token Rotation & RBAC', () => {
     expect(mobileLogin.status).toBe(200);
   });
 
+  test('Rejects login/signup mobile numbers shorter or longer than 10 digits', async () => {
+    for (const invalidMobile of ['987654321', '98765432101', '987654321012345']) {
+      const otpLoginRes = await request(app).post('/api/auth/login-otp/start').send({ mobile: invalidMobile });
+      expect(otpLoginRes.status).toBe(400);
+
+      const unifiedRes = await request(app).post('/api/auth/mobile/otp/start').send({ mobile: invalidMobile });
+      expect(unifiedRes.status).toBe(400);
+
+      const signupRes = await request(app).post('/api/auth/signup/start').send({ mobile: invalidMobile });
+      expect(signupRes.status).toBe(400);
+
+      const statusRes = await request(app).get('/api/auth/signup/status').query({ mobile: invalidMobile });
+      expect(statusRes.status).toBe(400);
+
+      const pwLoginRes = await request(app).post('/api/auth/login').send({
+        identifier: invalidMobile,
+        password: 'SmartPay@2026!',
+      });
+      expect(pwLoginRes.status).toBe(400);
+    }
+  });
+
   test('Rejects expired access tokens', async () => {
     const aarav = await User.findOne({ email: 'aarav@smartpay.demo' });
     const expiredToken = jwt.sign(

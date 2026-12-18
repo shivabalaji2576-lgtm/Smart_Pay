@@ -73,7 +73,7 @@ function formatAccountNumber(acc) {
 }
 
 /**
- * Checks whether a 10+ digit mobile number already has a stored SmartPay account.
+ * Checks whether a 10-digit mobile number already has a stored SmartPay account.
  */
 function useMobileAccountStatus(mobile, enabled = true) {
   const [statusInfo, setStatusInfo] = useState(null);
@@ -81,7 +81,7 @@ function useMobileAccountStatus(mobile, enabled = true) {
 
   useEffect(() => {
     const clean = String(mobile || '').trim();
-    if (!enabled || clean.length < 10) {
+    if (!enabled || clean.length !== 10) {
       setStatusInfo(null);
       setChecking(false);
       return undefined;
@@ -117,7 +117,7 @@ function useMobileAccountStatus(mobile, enabled = true) {
 
 export function LoginPage() {
   const [searchParams] = useSearchParams();
-  const [mobile, setMobile] = useState(() => (searchParams.get('mobile') || '').replace(/\D/g, '').slice(0, 15));
+  const [mobile, setMobile] = useState(() => (searchParams.get('mobile') || '').replace(/\D/g, '').slice(0, 10));
   const [otp, setOtp] = useState('');
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpStatus, setOtpStatus] = useState(null);
@@ -134,15 +134,20 @@ export function LoginPage() {
 
   async function handleRequestOtp(e) {
     if (e) e.preventDefault();
+    const cleanMobile = mobile.trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      toast.error('Enter a valid 10-digit mobile number.');
+      return;
+    }
     setOtpLoading(true);
     setUnregisteredPrompt(false);
     try {
-      const res = await api.post('/auth/login-otp/start', { mobile: mobile.trim() });
+      const res = await api.post('/auth/login-otp/start', { mobile: cleanMobile });
       setOtpStatus(res.data.data);
       setOtpRequested(true);
       toast.success(
         res.data.data.smsDelivered
-          ? `Unique OTP sent via SMS to ${mobile}`
+          ? `Unique OTP sent via SMS to ${cleanMobile}`
           : 'Unique login OTP generated (Simulated Dev Mode)'
       );
     } catch (err) {
@@ -159,11 +164,16 @@ export function LoginPage() {
 
   async function handleVerifyOtpLogin(e) {
     e.preventDefault();
+    const cleanMobile = mobile.trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      toast.error('Mobile number must be exactly 10 digits.');
+      return;
+    }
     setOtpLoading(true);
     try {
       const deviceMeta = getOrCreateDeviceMetadata();
       const res = await api.post('/auth/login-otp/verify', {
-        mobile: mobile.trim(),
+        mobile: cleanMobile,
         otp: otp.trim(),
         ...deviceMeta,
       });
@@ -344,14 +354,23 @@ export function LoginPage() {
                     <Phone className="absolute left-3 top-3 h-4 w-4 text-[var(--sp-muted)]" />
                     <input
                       type="tel"
+                      inputMode="numeric"
                       required
+                      minLength={10}
+                      maxLength={10}
+                      pattern="\d{10}"
                       value={mobile}
-                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
                       className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] py-2.5 pl-10 pr-3 text-sm text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
                       placeholder="Enter 10-digit mobile number"
                     />
                   </div>
-                  {mobile.trim().length >= 10 && !checkingStatus && mobileAccountStatus && (
+                  {mobile.length > 0 && mobile.length < 10 && (
+                    <p className="mt-1 text-[11px] text-[var(--sp-muted)]">
+                      Enter a 10-digit mobile number ({mobile.length}/10)
+                    </p>
+                  )}
+                  {mobile.trim().length === 10 && !checkingStatus && mobileAccountStatus && (
                     <div
                       className="mt-2 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
                       style={
@@ -379,7 +398,7 @@ export function LoginPage() {
                 </div>
                 <MotionButton
                   type="submit"
-                  disabled={otpLoading}
+                  disabled={otpLoading || mobile.trim().length !== 10}
                   className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold disabled:opacity-60"
                 >
                   <span>{otpLoading ? 'Checking number...' : 'Continue with OTP'}</span>
@@ -491,7 +510,7 @@ export function RegisterPage() {
   const [step, setStep] = useState(1);
 
   // Step 1: Mobile + OTP
-  const [mobile, setMobile] = useState(() => (searchParams.get('mobile') || '').replace(/\D/g, '').slice(0, 15));
+  const [mobile, setMobile] = useState(() => (searchParams.get('mobile') || '').replace(/\D/g, '').slice(0, 10));
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [smsStatus, setSmsStatus] = useState(null);
@@ -547,11 +566,16 @@ export function RegisterPage() {
   async function handleSendSignupOtp(e) {
     if (e) e.preventDefault();
     if (isAlreadyCreated) return;
+    const cleanMobile = mobile.trim();
+    if (!/^\d{10}$/.test(cleanMobile)) {
+      toast.error('Enter a valid 10-digit mobile number.');
+      return;
+    }
     setSubmitting(true);
     setMobileAlreadyExists(false);
     setExistingAccountInfo(null);
     try {
-      const res = await api.post('/auth/signup/start', { mobile: mobile.trim() });
+      const res = await api.post('/auth/signup/start', { mobile: cleanMobile });
       setSmsStatus(res.data.data);
       setOtpSent(true);
       toast.success(
@@ -771,11 +795,14 @@ export function RegisterPage() {
                       <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[var(--sp-muted)]" />
                       <input
                         type="tel"
+                        inputMode="numeric"
                         required
                         minLength={10}
+                        maxLength={10}
+                        pattern="\d{10}"
                         value={mobile}
                         onChange={(e) => {
-                          setMobile(e.target.value.replace(/\D/g, '').slice(0, 15));
+                          setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
                           setMobileAlreadyExists(false);
                           setExistingAccountInfo(null);
                         }}
@@ -783,10 +810,15 @@ export function RegisterPage() {
                         placeholder="9876501234"
                       />
                     </div>
+                    {mobile.length > 0 && mobile.length < 10 && (
+                      <p className="mt-1 text-[11px] text-[var(--sp-muted)]">
+                        Enter a 10-digit mobile number ({mobile.length}/10)
+                      </p>
+                    )}
                   </div>
                   <MotionButton
                     type="submit"
-                    disabled={submitting || mobile.trim().length < 10 || isAlreadyCreated}
+                    disabled={submitting || mobile.trim().length !== 10 || isAlreadyCreated}
                     className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold disabled:opacity-60"
                   >
                     <span>

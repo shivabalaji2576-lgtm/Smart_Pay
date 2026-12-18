@@ -662,10 +662,10 @@ function buildMobileLookupCandidates(mobileRaw) {
 
 async function checkSignupMobileStatus(mobileRaw) {
   const raw = String(mobileRaw || '').trim();
-  const digits = raw.replace(/\D/g, '');
-  if (digits.length < 10 || digits.length > 15) {
-    throw new ApiError(400, 'Enter a valid 10-15 digit mobile number.', 'INVALID_MOBILE');
+  if (!/^\d{10}$/.test(raw)) {
+    throw new ApiError(400, 'Enter a valid 10-digit mobile number.', 'INVALID_MOBILE');
   }
+  const digits = raw;
 
   const candidates = buildMobileLookupCandidates(raw);
   const existingUser = await User.findOne({
