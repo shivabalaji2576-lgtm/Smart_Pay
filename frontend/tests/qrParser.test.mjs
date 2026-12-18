@@ -17,18 +17,23 @@ test('Extracts all UPI fields (pa, pn, am, cu, tn, tr, mc) with URL decoding', (
   assert.equal(parsed.mc, '5812');
 });
 
-test('Supports PhonePe, GPay, Paytm, BHIM schemes without fixed amount', () => {
+test('Supports PhonePe, GPay, Paytm, BHIM schemes with payee metadata without fixed amount', () => {
   for (const uri of [
     'phonepe://pay?pa=shop@ybl&pn=Shop',
     'tez://upi/pay?pa=cafe@okaxis&pn=Cafe',
-    'paytmmp://pay?pa=mart@paytm',
-    'bhim://pay?pa=store@upi',
+    'paytmmp://pay?pa=mart@paytm&pn=Paytm%20Mart',
+    'bhim://pay?pa=store@upi&pn=BHIM%20Store',
   ]) {
     const parsed = parsePaymentQrClient(uri);
     assert.equal(parsed.valid, true);
     assert.equal(parsed.isFixedAmount, false);
     assert.equal(parsed.am, null);
   }
+
+  // Bare UPI QRs lacking payee/merchant metadata must be blocked as unverified
+  const bareParsed = parsePaymentQrClient('upi://pay?pa=barefake@ybl');
+  assert.equal(bareParsed.valid, false);
+  assert.equal(bareParsed.errorCode, 'UNVERIFIED_QR');
 });
 
 test('Rejects unsupported non-payment QRs with exact copy', () => {

@@ -1,9 +1,6 @@
 const ApiError = require('../utils/ApiError');
 
-/**
- * Module 3: Request Validation Middleware & Plain-JS Validators
- * Clean, dependency-free request validation helpers.
- */
+
 
 function parseWithSchema(schema, input) {
   if (typeof schema === 'function') {

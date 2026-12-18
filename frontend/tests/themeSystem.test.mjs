@@ -278,9 +278,9 @@ test('Mobile viewport keeps bottom nav, inline colour bar, and meta theme-color 
 
 test('Site-wide Glassmorphism system uses bank room photo background with sleek black frosted glass', async () => {
   const css = fs.readFileSync(path.join(FRONTEND_ROOT, 'src/styles/index.css'), 'utf8');
-  assert.match(css, /--sp-glass-blur:\s*14px/);
-  assert.match(css, /--sp-glass-opacity:\s*0\.26/);
-  assert.match(css, /--sp-glass-opacity:\s*0\.46/);
+  assert.match(css, /--sp-glass-blur:\s*16px/);
+  assert.match(css, /--sp-glass-opacity:\s*0\.80/);
+  assert.match(css, /--sp-glass-opacity:\s*0\.82/);
   assert.match(css, /--sp-btn-primary-bg:\s*#111113/i);
   assert.match(css, /--sp-btn-primary-bg:\s*#09090B/i);
   assert.match(css, /#1e7461/i);

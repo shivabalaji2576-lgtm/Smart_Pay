@@ -2,10 +2,7 @@ const ApiError = require('../utils/ApiError');
 const { logger } = require('../config/logger');
 const env = require('../config/env');
 
-/**
- * Module 5: Middleware, Security Enforcement, Error Handling & Logging
- * Pure Express custom middleware (zero external helmet/rate-limit dependencies).
- */
+
 
 function securityHeaders(_req, res, next) {
   res.removeHeader('X-Powered-By');
