@@ -17,6 +17,7 @@ import { Card, CheckoutStage, SkeletonCard } from '../components/common/UI';
 import QrPaymentProgress from '../components/payments/QrPaymentProgress';
 import { formatINR } from '../utils/format';
 import { getQrChallengeKey, getQrRouteForIntent } from '../utils/qrPaymentFlow';
+import { unlockPaymentAudio } from '../utils/paymentSound';
 
 const KEYPAD_NUMS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
@@ -84,6 +85,7 @@ export default function QrPaymentPinPage() {
         return;
       }
 
+      unlockPaymentAudio();
       setVerifying(true);
       setPinError('');
       try {
@@ -136,6 +138,7 @@ export default function QrPaymentPinPage() {
 
   function handleDigitPress(digit) {
     if (verifying) return;
+    unlockPaymentAudio();
     setPinError('');
     setPin((prev) => (prev.length < expectedLength ? prev + digit : prev));
   }

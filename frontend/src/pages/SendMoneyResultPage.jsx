@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CheckCircle2, XCircle, Clock, Download, Home, RefreshCw, RotateCcw } from 'lucide-react';
 import api from '../services/api';
@@ -15,6 +15,7 @@ import {
 import { Card, Badge, CheckoutStage, SkeletonCard } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR, formatDateTime } from '../utils/format';
+import { playPaymentSuccessSound } from '../utils/paymentSound';
 
 /**
  * STEP 7 – PAYMENT RESULT SCREEN
@@ -22,6 +23,7 @@ import { formatINR, formatDateTime } from '../utils/format';
  */
 export default function SendMoneyResultPage() {
   const { transactionId } = useParams();
+  const { state } = useLocation();
   const navigate = useNavigate();
 
   const [transaction, setTransaction] = useState(null);
@@ -49,6 +51,12 @@ export default function SendMoneyResultPage() {
   useEffect(() => {
     loadResult();
   }, [loadResult]);
+
+  useEffect(() => {
+    if (transaction?.status === 'SUCCESS' && state?.justCompleted) {
+      playPaymentSuccessSound(`txn:${transaction._id}`);
+    }
+  }, [transaction?._id, transaction?.status, state?.justCompleted]);
 
   async function handleDownloadReceipt() {
     if (!transaction) return;

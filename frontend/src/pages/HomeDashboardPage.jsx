@@ -37,6 +37,7 @@ import {
 import api from '../services/api';
 import { fetchWallet } from '../store/slices/walletSlice';
 import { useSmartPayTheme } from '../hooks/useSmartPayTheme';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 import { Card, Badge, SkeletonCard } from '../components/common/UI';
 import {
   AnimatedAmount,
@@ -114,12 +115,14 @@ export default function HomeDashboardPage() {
 
   async function handleAddMoney(e) {
     e.preventDefault();
+    unlockPaymentAudio();
     try {
-      await api.post('/wallet/add-money', {
+      const res = await api.post('/wallet/add-money', {
         amount: Number(addMoneyAmount),
         method: 'SIMULATED_BANK_TRANSFER',
         idempotencyKey: `TOPUP-${Date.now()}`,
       });
+      playPaymentSuccessSound(`topup:${res.data?.data?.transaction?._id || Date.now()}`);
       toast.success(`Added ${formatINR(addMoneyAmount)} to simulated wallet!`);
       setShowAddModal(false);
       dispatch(fetchWallet());

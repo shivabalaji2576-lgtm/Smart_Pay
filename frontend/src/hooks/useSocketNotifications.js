@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { pushRealtimeNotification } from '../store/slices/notificationSlice';
 import { fetchWallet } from '../store/slices/walletSlice';
 import { resolveSocketUrl } from '../utils/runtimeUrls';
+import { playPaymentSuccessSound } from '../utils/paymentSound';
 
 const SOCKET_URL = resolveSocketUrl();
 
@@ -33,6 +34,9 @@ export function useSocketNotifications() {
         toast.error(`${notification.title}: ${notification.message}`, { duration: 5500 });
       } else {
         toast.success(`${notification.title}: ${notification.message}`, { duration: 4000 });
+        if (notification.type === 'PAYMENT_RECEIVED') {
+          playPaymentSuccessSound(`notif:${notification._id || Date.now()}`);
+        }
       }
 
       if (

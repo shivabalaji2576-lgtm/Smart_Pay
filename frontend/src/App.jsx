@@ -15,6 +15,7 @@ import {
   registerAuthTokensListener,
 } from './services/api';
 import { useSystemThemeSync } from './hooks/useSmartPayTheme';
+import { installPaymentAudioUnlockListeners } from './utils/paymentSound';
 import {
   AmbientBackground,
   MotionRoot,
@@ -202,6 +203,8 @@ export default function App() {
       dispatch(syncRefreshedTokens({ accessToken: nextToken, user: nextUser }));
     });
   }, [dispatch]);
+
+  useEffect(() => installPaymentAudioUnlockListeners(), []);
 
   useEffect(() => {
     const hasTokens = Boolean(getTabRefreshToken() || accessToken);

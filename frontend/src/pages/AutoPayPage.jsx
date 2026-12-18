@@ -26,6 +26,7 @@ import { fetchWallet } from '../store/slices/walletSlice';
 import { Card, Badge } from '../components/common/UI';
 import TransactionPinModal from '../components/common/TransactionPinModal';
 import { formatINR, formatDate } from '../utils/format';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 
 const CATEGORY_LABELS = {
   ALL: 'All Plans',
@@ -340,6 +341,9 @@ export default function AutoPayPage() {
       onConfirmPin: async (pin) => {
         const res = await api.post('/subscriptions', { ...basePayload, transactionPin: pin });
         const createdSub = res.data?.data?.subscription;
+        if (payNow && !res.data?.data?.failed && (res.data?.data?.transaction || createdSub)) {
+          playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || createdSub?._id || Date.now()}`);
+        }
         toast.success(res.data?.message || `AutoPay mandate authorized for ${modalForm.name}!`);
         setPinPrompt(null);
         setModalState(null);
@@ -354,8 +358,12 @@ export default function AutoPayPage() {
   }
 
   async function runAction(subId, actionPath, successText, extraBody = {}) {
+    unlockPaymentAudio();
     try {
       const res = await api.post(`/subscriptions/${subId}/${actionPath}`, extraBody);
+      if ((actionPath === 'simulate-renewal' || actionPath === 'approve-renewal') && !res.data?.data?.failed) {
+        playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || `${subId}-${Date.now()}`}`);
+      }
       toast.success(successText);
       dispatch(fetchWallet());
       await loadAll();
@@ -413,6 +421,9 @@ export default function AutoPayPage() {
             ? { chargeNow: true, transactionPin: pin, postValidityAction: chosenAction }
             : { transactionPin: pin, postValidityAction: chosenAction };
         const res = await api.post(`/subscriptions/${sub._id}/${actionPath}`, body);
+        if (!res.data?.data?.failed && (actionPath !== 'renew' || res.data?.data?.transaction)) {
+          playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || `${sub._id}-${Date.now()}`}`);
+        }
         toast.success(successText);
         setPinPrompt(null);
         dispatch(fetchWallet());
@@ -440,6 +451,9 @@ export default function AutoPayPage() {
         try {
           const res = await api.post('/subscriptions/process-due', { transactionPin: pin });
           const data = res.data.data;
+          if (data?.executedCount > 0) {
+            playPaymentSuccessSound(`autopay-due:${Date.now()}`);
+          }
           toast.success(res.data.message || 'Checked due AutoPay instructions');
           setPinPrompt(null);
           if (data?.executedCount > 0) {

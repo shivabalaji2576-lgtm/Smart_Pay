@@ -31,6 +31,7 @@ import {
 import AdCarousel from '../components/ads/AdCarousel';
 import TransactionPinModal from '../components/common/TransactionPinModal';
 import { formatINR, formatDate } from '../utils/format';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 
 const CATEGORIES = [
   { key: 'MOBILE_PREPAID', label: 'Mobile Prepaid', icon: Smartphone, isRecharge: true },
@@ -140,6 +141,7 @@ export default function RechargeBillsPage() {
 
   function handleSubmit(e) {
     e.preventDefault();
+    unlockPaymentAudio();
     const payableAmount = Number(selectedPlan ? selectedPlan.amount : amount);
     if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
       toast.error('Please enter a valid payment amount.');
@@ -178,6 +180,7 @@ export default function RechargeBillsPage() {
               toast.error(res.data.message);
               setPaymentOutcome({ status: 'failed', message: res.data.message, key: Date.now() });
             } else {
+              playPaymentSuccessSound(`recharge:${res.data?.data?.transaction?._id || idempotencyKey}`);
               toast.success(res.data.message);
               setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
             }
@@ -196,6 +199,7 @@ export default function RechargeBillsPage() {
               },
               { headers: { 'Idempotency-Key': idempotencyKey } }
             );
+            playPaymentSuccessSound(`bill:${res.data?.data?.transaction?._id || idempotencyKey}`);
             toast.success(res.data.message);
             setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
             setFetchedBill(null);
@@ -224,6 +228,7 @@ export default function RechargeBillsPage() {
   }
 
   function handlePayReminder(bill) {
+    unlockPaymentAudio();
     setPinPrompt({
       title: 'Authorize Bill Payment with PIN',
       subtitle: `${bill.providerName} • ${bill.consumerNumber}`,
@@ -232,11 +237,12 @@ export default function RechargeBillsPage() {
       confirmLabel: `Verify PIN & Pay ${formatINR(bill.amount)}`,
       onConfirmPin: async (pin) => {
         const idempotencyKey = `REM-${bill._id}-${Date.now()}`;
-        await api.post('/bills/pay', {
+        const res = await api.post('/bills/pay', {
           billId: bill._id,
           idempotencyKey,
           transactionPin: pin,
         });
+        playPaymentSuccessSound(`bill:${res.data?.data?.transaction?._id || idempotencyKey}`);
         toast.success(`Paid simulated bill ${bill.billNumber}!`);
         setPinPrompt(null);
         dispatch(fetchWallet());

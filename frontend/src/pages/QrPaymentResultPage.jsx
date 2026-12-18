@@ -18,6 +18,7 @@ import { Badge, Card, CheckoutStage, SkeletonCard } from '../components/common/U
 import QrPaymentProgress from '../components/payments/QrPaymentProgress';
 import { formatDateTime, formatINR } from '../utils/format';
 import { getQrRouteForIntent, resolveQrMethodLabel } from '../utils/qrPaymentFlow';
+import { playPaymentSuccessSound } from '../utils/paymentSound';
 
 export default function QrPaymentResultPage() {
   const { paymentIntentId } = useParams();
@@ -81,6 +82,13 @@ export default function QrPaymentResultPage() {
       active = false;
     };
   }, [paymentIntentId, state?.transaction, navigate, dispatch]);
+
+  useEffect(() => {
+    const resolvedStatus = transaction?.status || intent?.workflowStatus;
+    if (state?.justCompleted && resolvedStatus === 'SUCCESS') {
+      playPaymentSuccessSound(`qr:${paymentIntentId}`);
+    }
+  }, [paymentIntentId, state?.justCompleted, transaction?.status, intent?.workflowStatus]);
 
   async function handleDownloadReceipt() {
     if (!transaction?._id) {

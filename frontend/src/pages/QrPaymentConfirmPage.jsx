@@ -21,6 +21,7 @@ import {
   getQrRouteForIntent,
   resolveQrMethodLabel,
 } from '../utils/qrPaymentFlow';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 
 export default function QrPaymentConfirmPage() {
   const { paymentIntentId } = useParams();
@@ -88,6 +89,7 @@ export default function QrPaymentConfirmPage() {
       return;
     }
 
+    unlockPaymentAudio();
     submitLockRef.current = true;
     setSubmitting(true);
     setErrorMsg('');
@@ -106,8 +108,16 @@ export default function QrPaymentConfirmPage() {
 
       sessionStorage.removeItem(getQrChallengeKey(paymentIntentId));
       await dispatch(fetchCurrentUser());
+      const confirmData = res.data?.data || {};
+      const succeeded =
+        !confirmData.failed &&
+        !confirmData.pending &&
+        (confirmData.transaction?.status === 'SUCCESS' || confirmData.intent?.workflowStatus === 'SUCCESS');
+      if (succeeded) {
+        playPaymentSuccessSound(`qr:${paymentIntentId}`);
+      }
       navigate(`/qr-payment/${paymentIntentId}/result`, {
-        state: res.data?.data || {},
+        state: { ...confirmData, justCompleted: succeeded },
         replace: true,
       });
     } catch (err) {
@@ -120,7 +130,13 @@ export default function QrPaymentConfirmPage() {
           const check = await api.get(`/payments/intents/${paymentIntentId}`);
           const latest = check.data?.data?.intent;
           if (latest && ['SUCCESS', 'FAILED', 'PENDING'].includes(latest.workflowStatus)) {
-            navigate(`/qr-payment/${paymentIntentId}/result`, { replace: true });
+            if (latest.workflowStatus === 'SUCCESS') {
+              playPaymentSuccessSound(`qr:${paymentIntentId}`);
+            }
+            navigate(`/qr-payment/${paymentIntentId}/result`, {
+              state: { intent: latest, justCompleted: latest.workflowStatus === 'SUCCESS' },
+              replace: true,
+            });
             return;
           }
         } catch {

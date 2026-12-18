@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { ShieldCheck, Laptop, KeyRound, LogOut, Trash2, UserPlus } from 'lucide-react';
+import { ShieldCheck, Laptop, KeyRound, LogOut, Trash2, UserPlus, Volume2, VolumeX } from 'lucide-react';
 import api from '../services/api';
 import { fetchCurrentUser, logoutUser } from '../store/slices/authSlice';
 import { setTheme } from '../store/slices/themeSlice';
@@ -10,6 +10,12 @@ import { ThemePickerPanel } from '../components/common/ThemeSwitcher';
 import { Card, Badge } from '../components/common/UI';
 import { MotionButton } from '../components/common/MotionPrimitives';
 import { formatDateTime } from '../utils/format';
+import {
+  isPaymentSoundEnabled,
+  playPaymentSuccessSound,
+  setPaymentSoundEnabled,
+  unlockPaymentAudio,
+} from '../utils/paymentSound';
 
 export default function ProfilePage() {
   const dispatch = useDispatch();
@@ -18,6 +24,7 @@ export default function ProfilePage() {
 
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [themePref, setThemePref] = useState(user?.themePreference || 'light');
+  const [paymentSoundOn, setPaymentSoundOn] = useState(() => isPaymentSoundEnabled());
   const [otpInput, setOtpInput] = useState(devSimulatedOtp || '');
   const [devices, setDevices] = useState([]);
   const [sessions, setSessions] = useState([]);
@@ -210,6 +217,53 @@ export default function ProfilePage() {
             </div>
 
             <ThemePickerPanel onModeChange={(nextMode) => setThemePref(nextMode === 'dark' ? 'dark' : 'light')} />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] px-3 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                {paymentSoundOn ? (
+                  <Volume2 className="h-4 w-4 text-[var(--sp-primary-ink)]" />
+                ) : (
+                  <VolumeX className="h-4 w-4 text-[var(--sp-muted)]" />
+                )}
+                <div>
+                  <p className="font-bold text-[var(--sp-text)]">Payment Completion Sound</p>
+                  <p className="text-[11px] text-[var(--sp-muted)]">
+                    Play chime when transfers, QR payments, or bills complete
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockPaymentAudio();
+                    playPaymentSuccessSound({ force: true });
+                  }}
+                  className="rounded-lg border border-[var(--sp-border)] bg-[var(--sp-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--sp-text)] hover:border-[var(--sp-primary)]"
+                >
+                  Test Sound
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = setPaymentSoundEnabled(!paymentSoundOn);
+                    setPaymentSoundOn(next);
+                    if (next) {
+                      unlockPaymentAudio();
+                      playPaymentSuccessSound({ force: true });
+                    }
+                    toast.success(next ? 'Payment completion sound enabled' : 'Payment completion sound muted');
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                    paymentSoundOn
+                      ? 'bg-[var(--sp-primary)] text-white'
+                      : 'border border-[var(--sp-border)] bg-[var(--sp-surface)] text-[var(--sp-muted)]'
+                  }`}
+                >
+                  {paymentSoundOn ? 'On' : 'Muted'}
+                </button>
+              </div>
+            </div>
 
             <MotionButton type="submit" className="rounded-xl px-4 py-2 text-xs font-bold">
               Save Profile Settings

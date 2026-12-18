@@ -7,6 +7,7 @@ import { setUser } from '../../store/slices/authSlice';
 import { Card } from './UI';
 import { FailureShakeEffect } from './MotionPrimitives';
 import { formatINR } from '../../utils/format';
+import { unlockPaymentAudio } from '../../utils/paymentSound';
 
 /**
  * Reusable 4-digit SmartPay PIN verification modal for AutoPay mandate authorization,
@@ -92,6 +93,7 @@ export default function TransactionPinModal({
 
   function handleKeypadDigit(numStr) {
     if (submitting) return;
+    unlockPaymentAudio();
     setError('');
     const nextEmpty = digits.findIndex((d) => !d);
     if (nextEmpty === -1) return;
@@ -164,6 +166,7 @@ export default function TransactionPinModal({
       return;
     }
 
+    unlockPaymentAudio();
     setSubmitting(true);
     try {
       await onVerifiedSubmit(pinValue);

@@ -8,6 +8,7 @@ import { fetchWallet } from '../store/slices/walletSlice';
 import { Card, Badge, CheckoutStage } from '../components/common/UI';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
 import { formatINR } from '../utils/format';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 
 /**
  * STEP 5 – FINAL PAYMENT CONFIRMATION
@@ -78,6 +79,7 @@ export default function SendMoneyConfirmPage() {
       return;
     }
 
+    unlockPaymentAudio();
     setConfirming(true);
     try {
       const res = await api.post(
@@ -92,8 +94,12 @@ export default function SendMoneyConfirmPage() {
       );
       sessionStorage.removeItem(`sp_challenge_${intent.id}`);
       dispatch(fetchWallet());
-      const txnId = res.data.data.transaction._id;
-      navigate(`/send-money/result/${txnId}`, { replace: true });
+      const confirmData = res.data?.data;
+      const txnId = confirmData?.transaction?._id;
+      if (!confirmData?.failed && !confirmData?.pending && confirmData?.transaction?.status === 'SUCCESS' && txnId) {
+        playPaymentSuccessSound(`txn:${txnId}`);
+      }
+      navigate(`/send-money/result/${txnId}`, { replace: true, state: { justCompleted: true } });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Payment execution failed');
     } finally {

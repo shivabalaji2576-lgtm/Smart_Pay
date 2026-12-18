@@ -14,6 +14,7 @@ import {
   StaggerItem,
 } from '../components/common/MotionPrimitives';
 import PaymentProgressBar from '../components/payments/PaymentProgressBar';
+import { playPaymentSuccessSound, unlockPaymentAudio } from '../utils/paymentSound';
 
 /**
  * STEP 3 – SMARTPAY TRANSACTION PIN
@@ -194,6 +195,7 @@ export default function SendMoneyPinPage() {
       return;
     }
 
+    unlockPaymentAudio();
     setVerifying(true);
     try {
       const res = await api.post('/payments/verify-transaction-pin', {
@@ -222,10 +224,14 @@ export default function SendMoneyPinPage() {
           );
           sessionStorage.removeItem(`sp_challenge_${intent.id}`);
           dispatch(fetchWallet());
-          const txnId = confirmRes.data?.data?.transaction?._id;
+          const confirmData = confirmRes.data?.data;
+          const txnId = confirmData?.transaction?._id;
           if (txnId) {
-            toast.success('Payment debited successfully!');
-            navigate(`/send-money/result/${txnId}`, { replace: true });
+            if (!confirmData?.failed && !confirmData?.pending && confirmData?.transaction?.status === 'SUCCESS') {
+              playPaymentSuccessSound(`txn:${txnId}`);
+              toast.success('Payment debited successfully!');
+            }
+            navigate(`/send-money/result/${txnId}`, { replace: true, state: { justCompleted: true } });
             return;
           }
         } catch (confirmErr) {
