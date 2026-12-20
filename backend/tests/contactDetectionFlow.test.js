@@ -352,5 +352,15 @@ describe('Mobile Contact-Based Recipient Detection & Trust Decision Rules', () =
     expect(confirmRes.status).toBe(201);
     expect(confirmRes.body.data.intent.workflowStatus).toBe('SUCCESS');
     expect((await Wallet.findOne({ userId: aaravUser._id })).balance).toBe(startBal - 75);
+
+    // Ensure /api/users/beneficiaries?includeRecent=true succeeds with HTTP 200 and includes recent paid contacts
+    const recRes = await request(app)
+      .get('/api/users/beneficiaries')
+      .query({ includeRecent: 'true' })
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(recRes.status).toBe(200);
+    expect(Array.isArray(recRes.body.data.beneficiaries)).toBe(true);
+    expect(Array.isArray(recRes.body.data.recentContacts)).toBe(true);
+    expect(recRes.body.data.recentContacts.some((c) => c.mobile === '9777666555')).toBe(true);
   });
 });

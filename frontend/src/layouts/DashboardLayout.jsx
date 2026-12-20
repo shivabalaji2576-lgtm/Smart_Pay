@@ -385,7 +385,7 @@ export default function DashboardLayout() {
 
         <main
           className={`mx-auto w-full max-w-7xl min-w-0 flex-1 overflow-x-clip space-y-4 ${
-            isPhoneUI ? 'px-3 py-3.5 pb-24' : 'p-4 pb-20 sm:p-6 lg:pb-8'
+            isPhoneUI ? 'px-3 py-3.5 pb-24' : 'p-4 pb-24 sm:p-6 sm:pb-24'
           }`}
         >
           <PageTransition routeKey={location.pathname}>

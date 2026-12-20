@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 import {
   clearSessionLocally,
   fetchCurrentUser,
   syncRefreshedTokens,
 } from './store/slices/authSlice';
-import {
+import api, {
   clearTabTokens,
   decodeJwtPayload,
   getTabAccessToken,
   getTabRefreshToken,
+  registerAuthClearedListener,
   registerAuthTokensListener,
 } from './services/api';
 import { useSystemThemeSync } from './hooks/useSmartPayTheme';
@@ -199,10 +200,46 @@ export default function App() {
   }, [showSplash]);
 
   useEffect(() => {
-    return registerAuthTokensListener(({ accessToken: nextToken, user: nextUser }) => {
+    const unsubSync = registerAuthTokensListener(({ accessToken: nextToken, user: nextUser }) => {
       dispatch(syncRefreshedTokens({ accessToken: nextToken, user: nextUser }));
     });
+    const unsubClear = registerAuthClearedListener(() => {
+      dispatch(clearSessionLocally());
+    });
+    return () => {
+      unsubSync();
+      unsubClear();
+    };
   }, [dispatch]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onWaking = () => {
+      toast.loading('Connecting to SmartPay server (waking up)...', {
+        id: 'sp-server-wakeup',
+        duration: 20000,
+      });
+    };
+    const onAwake = () => {
+      toast.dismiss('sp-server-wakeup');
+    };
+    window.addEventListener('smartpay:server-waking', onWaking);
+    window.addEventListener('smartpay:server-awake', onAwake);
+
+    // Pre-warm backend on first page load and keep active open sessions responsive
+    const warmHealth = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      api.get('/health', { skipAuthRefresh: true, disableWakeupRetry: true, timeout: 65000 }).catch(() => {});
+    };
+    warmHealth();
+    const keepAliveTimer = window.setInterval(warmHealth, 10 * 60 * 1000);
+
+    return () => {
+      window.removeEventListener('smartpay:server-waking', onWaking);
+      window.removeEventListener('smartpay:server-awake', onAwake);
+      window.clearInterval(keepAliveTimer);
+    };
+  }, []);
 
   useEffect(() => installPaymentAudioUnlockListeners(), []);
 

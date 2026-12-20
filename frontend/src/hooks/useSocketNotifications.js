@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
 import { pushRealtimeNotification } from '../store/slices/notificationSlice';
 import { fetchWallet } from '../store/slices/walletSlice';
+import { getTabAccessToken } from '../services/api';
 import { resolveSocketUrl } from '../utils/runtimeUrls';
 import { playPaymentSuccessSound } from '../utils/paymentSound';
 
@@ -12,13 +13,18 @@ const SOCKET_URL = resolveSocketUrl();
 export function useSocketNotifications() {
   const dispatch = useDispatch();
   const { accessToken, user } = useSelector((s) => s.auth);
+  const userId = user?.id || user?._id || null;
+  const hasToken = Boolean(accessToken);
 
   useEffect(() => {
-    if (!accessToken || !user) return;
+    if (!hasToken || !userId) return undefined;
 
     const socket = io(SOCKET_URL, {
-      auth: { token: accessToken },
-      transports: ['websocket', 'polling'],
+      auth: (cb) => cb({ token: getTabAccessToken() || accessToken }),
+      transports: ['polling', 'websocket'],
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2000,
+      reconnectionDelayMax: 15000,
     });
 
     socket.on('notification:new', ({ notification }) => {

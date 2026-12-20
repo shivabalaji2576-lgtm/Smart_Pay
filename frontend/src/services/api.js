@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { resolveApiBaseUrl } from '../utils/runtimeUrls';
+import { resolveApiBaseUrl } from '../utils/runtimeUrls.js';
 
 const API_BASE_URL = resolveApiBaseUrl();
 
@@ -9,12 +9,22 @@ const AUTH_USER_KEY = 'smartpay_auth_user';
 const DEVICE_FINGERPRINT_KEY = 'smartpay_device_fingerprint';
 
 let onTokensSyncedListener = null;
+let onAuthClearedListener = null;
 
 export function registerAuthTokensListener(listener) {
   onTokensSyncedListener = typeof listener === 'function' ? listener : null;
   return () => {
     if (onTokensSyncedListener === listener) {
       onTokensSyncedListener = null;
+    }
+  };
+}
+
+export function registerAuthClearedListener(listener) {
+  onAuthClearedListener = typeof listener === 'function' ? listener : null;
+  return () => {
+    if (onAuthClearedListener === listener) {
+      onAuthClearedListener = null;
     }
   };
 }
@@ -178,7 +188,7 @@ export function setTabTokens(accessToken, refreshToken, user = null, options = {
   }
 }
 
-export function clearTabTokens() {
+export function clearTabTokens({ notify = true } = {}) {
   const tabSid = decodeJwtPayload(
     readStorageItem(sessionStorage, ACCESS_TOKEN_KEY) ||
       readStorageItem(sessionStorage, REFRESH_TOKEN_KEY)
@@ -197,6 +207,15 @@ export function clearTabTokens() {
     removeStorageItem(localStorage, ACCESS_TOKEN_KEY);
     removeStorageItem(localStorage, REFRESH_TOKEN_KEY);
     removeStorageItem(localStorage, AUTH_USER_KEY);
+  }
+
+  if (notify && onAuthClearedListener) {
+    const listener = onAuthClearedListener;
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(() => listener());
+    } else {
+      setTimeout(() => listener(), 0);
+    }
   }
 }
 
@@ -236,16 +255,7 @@ const api = axios.create({
   },
 });
 
-let isRefreshing = false;
-let pendingQueue = [];
-
-function processQueue(error, token = null) {
-  pendingQueue.forEach((prom) => {
-    if (error) prom.reject(error);
-    else prom.resolve(token);
-  });
-  pendingQueue = [];
-}
+let activeRefreshPromise = null;
 
 function isAuthInvalidResponse(err) {
   const status = err?.response?.status;
@@ -254,46 +264,146 @@ function isAuthInvalidResponse(err) {
 
 function isTransientTransportError(err) {
   const status = err?.response?.status;
-  return !err?.response || status >= 500 || err?.code === 'ECONNABORTED';
+  return !err?.response || status === 502 || status === 503 || status === 504 || err?.code === 'ERR_NETWORK' || err?.code === 'ECONNABORTED';
+}
+
+function isAuthRouteUrl(url) {
+  const target = String(url || '');
+  return (
+    target.includes('/auth/login') ||
+    target.includes('/auth/register') ||
+    target.includes('/auth/signup/') ||
+    target.includes('/auth/mobile/') ||
+    target.includes('/auth/refresh') ||
+    target.includes('/auth/forgot-password') ||
+    target.includes('/auth/reset-password')
+  );
+}
+
+function isSafeToRetryOnWakeup(config) {
+  if (!config || config.disableWakeupRetry) return false;
+  const method = String(config.method || 'get').toLowerCase();
+  if (method === 'get' || method === 'head' || method === 'options') {
+    return true;
+  }
+  const headers = config.headers || {};
+  return Boolean(headers['Idempotency-Key'] || headers['idempotency-key']);
+}
+
+async function runWithCrossTabRefreshLock(fn) {
+  if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
+    return navigator.locks.request('smartpay_auth_refresh_lock', fn);
+  }
+  return fn();
 }
 
 export async function refreshAuthSession() {
-  const storedRefresh = getTabRefreshToken();
-  const payload = storedRefresh ? { refreshToken: storedRefresh } : {};
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
 
-  let res;
-  try {
-    res = await axios.post(`${API_BASE_URL}/auth/refresh`, payload, {
-      timeout: 65000,
-      withCredentials: true,
-    });
-  } catch (firstErr) {
-    if (!isTransientTransportError(firstErr)) {
-      throw firstErr;
+  const initialRefresh = getTabRefreshToken();
+
+  activeRefreshPromise = runWithCrossTabRefreshLock(async () => {
+    // Re-read persistent storage under lock in case another tab rotated tokens while we waited
+    const latestLocalAccess = readStorageItem(localStorage, ACCESS_TOKEN_KEY);
+    const latestLocalRefresh = readStorageItem(localStorage, REFRESH_TOKEN_KEY);
+    const initialSid = decodeJwtPayload(initialRefresh)?.sid;
+    const latestSid = decodeJwtPayload(latestLocalRefresh)?.sid;
+
+    if (
+      initialRefresh &&
+      latestLocalRefresh &&
+      latestLocalRefresh !== initialRefresh &&
+      (!initialSid || !latestSid || initialSid === latestSid) &&
+      latestLocalAccess &&
+      !isJwtExpired(latestLocalAccess, 5000)
+    ) {
+      const syncedUser = getTabStoredUser();
+      setTabTokens(latestLocalAccess, latestLocalRefresh, syncedUser, { updatePersistent: false });
+      if (onTokensSyncedListener) {
+        onTokensSyncedListener({ accessToken: latestLocalAccess, user: syncedUser });
+      }
+      return { accessToken: latestLocalAccess, refreshToken: latestLocalRefresh, user: syncedUser };
     }
-    // Render free-tier cold-start / brief mobile radio blip: wait 1.5s and retry once
-    await new Promise((r) => setTimeout(r, 1500));
-    res = await axios.post(`${API_BASE_URL}/auth/refresh`, payload, {
-      timeout: 65000,
-      withCredentials: true,
-    });
-  }
 
-  const { accessToken, refreshToken, user } = res.data.data;
-  const tabSid = decodeJwtPayload(storedRefresh || readStorageItem(sessionStorage, ACCESS_TOKEN_KEY))?.sid;
-  const localSid = decodeJwtPayload(readStorageItem(localStorage, ACCESS_TOKEN_KEY))?.sid;
-  const updatePersistent = !tabSid || !localSid || tabSid === localSid;
-  setTabTokens(accessToken, refreshToken, user || null, { updatePersistent });
+    const tokenToSend =
+      latestLocalRefresh && (!initialSid || !latestSid || initialSid === latestSid)
+        ? latestLocalRefresh
+        : initialRefresh;
+    const payload = tokenToSend ? { refreshToken: tokenToSend } : {};
 
-  if (onTokensSyncedListener) {
-    onTokensSyncedListener({ accessToken, user: user || null });
-  }
+    let res;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        res = await axios.post(`${API_BASE_URL}/auth/refresh`, payload, {
+          timeout: 65000,
+          withCredentials: true,
+        });
+        break;
+      } catch (refreshAttemptErr) {
+        if (!isTransientTransportError(refreshAttemptErr) || attempt === 2) {
+          throw refreshAttemptErr;
+        }
+        // If another tab completed rotation while our request hit a transport error, adopt its tokens
+        const storedAfterFail = readStorageItem(localStorage, REFRESH_TOKEN_KEY);
+        if (tokenToSend && storedAfterFail && storedAfterFail !== tokenToSend) {
+          const recoveredAccess = readStorageItem(localStorage, ACCESS_TOKEN_KEY);
+          const recoveredUser = getTabStoredUser();
+          if (recoveredAccess && !isJwtExpired(recoveredAccess, 5000)) {
+            setTabTokens(recoveredAccess, storedAfterFail, recoveredUser, { updatePersistent: false });
+            if (onTokensSyncedListener) {
+              onTokensSyncedListener({ accessToken: recoveredAccess, user: recoveredUser });
+            }
+            return { accessToken: recoveredAccess, refreshToken: storedAfterFail, user: recoveredUser };
+          }
+        }
+        if (attempt === 0 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('smartpay:server-waking'));
+        }
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('smartpay:server-awake'));
+    }
 
-  return { accessToken, refreshToken, user: user || null };
+    const { accessToken, refreshToken, user } = res.data.data;
+    const tabSid = decodeJwtPayload(tokenToSend || readStorageItem(sessionStorage, ACCESS_TOKEN_KEY))?.sid;
+    const localSid = decodeJwtPayload(readStorageItem(localStorage, ACCESS_TOKEN_KEY))?.sid;
+    const updatePersistent = !tabSid || !localSid || tabSid === localSid;
+    setTabTokens(accessToken, refreshToken, user || null, { updatePersistent });
+
+    if (onTokensSyncedListener) {
+      onTokensSyncedListener({ accessToken, user: user || null });
+    }
+
+    return { accessToken, refreshToken, user: user || null };
+  }).finally(() => {
+    activeRefreshPromise = null;
+  });
+
+  return activeRefreshPromise;
 }
 
-api.interceptors.request.use((config) => {
-  const token = getTabAccessToken();
+api.interceptors.request.use(async (config) => {
+  let token = getTabAccessToken();
+  const skipRefresh = Boolean(config.skipAuthRefresh) || isAuthRouteUrl(config.url);
+
+  if (!skipRefresh && token && isJwtExpired(token, 5000) && getTabRefreshToken()) {
+    try {
+      const refreshed = await refreshAuthSession();
+      if (refreshed?.accessToken) {
+        token = refreshed.accessToken;
+      }
+    } catch (refreshErr) {
+      if (isAuthInvalidResponse(refreshErr)) {
+        clearTabTokens();
+        token = null;
+      }
+    }
+  }
+
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -301,43 +411,47 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response?.config?.__wakeupRetryCount > 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('smartpay:server-awake'));
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
+    if (!originalRequest) {
+      return Promise.reject(error);
+    }
+
+    if (isTransientTransportError(error) && isSafeToRetryOnWakeup(originalRequest)) {
+      const retryCount = originalRequest.__wakeupRetryCount || 0;
+      if (retryCount < 3) {
+        originalRequest.__wakeupRetryCount = retryCount + 1;
+        if (retryCount === 0 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('smartpay:server-waking'));
+        }
+        await new Promise((r) => setTimeout(r, 1500 * (retryCount + 1)));
+        return api(originalRequest);
+      }
+    }
+
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
-      !originalRequest.url?.includes('/auth/login') &&
-      !originalRequest.url?.includes('/auth/signup/') &&
-      !originalRequest.url?.includes('/auth/mobile/') &&
-      !originalRequest.url?.includes('/auth/refresh')
+      !originalRequest.skipAuthRefresh &&
+      !isAuthRouteUrl(originalRequest.url)
     ) {
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          pendingQueue.push({ resolve, reject });
-        }).then((newToken) => {
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
-          return api(originalRequest);
-        });
-      }
-
       originalRequest._retry = true;
-      isRefreshing = true;
-
       try {
         const { accessToken } = await refreshAuthSession();
-        processQueue(null, accessToken);
         originalRequest.headers.Authorization = `Bearer ${accessToken}`;
         return api(originalRequest);
       } catch (refreshError) {
-        processQueue(refreshError, null);
         // Never wipe persisted tokens during temporary 5xx / offline / Render wake-up errors
         if (isAuthInvalidResponse(refreshError)) {
           clearTabTokens();
         }
         return Promise.reject(refreshError);
-      } finally {
-        isRefreshing = false;
       }
     }
     return Promise.reject(error);

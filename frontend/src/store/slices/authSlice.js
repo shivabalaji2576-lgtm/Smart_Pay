@@ -166,7 +166,7 @@ const authSlice = createSlice({
         if (isAuthError) {
           state.user = null;
           state.accessToken = null;
-          clearTabTokens();
+          clearTabTokens({ notify: false });
         }
         state.initializing = false;
       })

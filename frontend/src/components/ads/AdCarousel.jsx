@@ -374,7 +374,13 @@ export default function AdCarousel({
               <div
                 key={`${ad.id}-${idx}`}
                 className={`relative w-full shrink-0 bg-gradient-to-r ${grad} ${
-                  compact ? 'p-4 sm:p-5' : 'p-5 sm:px-7 sm:py-6'
+                  visibleAds.length > 1
+                    ? compact
+                      ? 'py-4 px-11 sm:px-12 sm:py-5'
+                      : 'py-5 px-11 sm:px-12 sm:py-6'
+                    : compact
+                    ? 'p-4 sm:p-5'
+                    : 'p-5 sm:px-7 sm:py-6'
                 } text-white`}
               >
                 {/* Decorative translucent circles inspired by fintech promo banners */}

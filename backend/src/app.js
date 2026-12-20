@@ -74,6 +74,8 @@ app.get('/', (_req, res) => {
   });
 });
 
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
+
 app.get('/api/health', async (_req, res) => {
   const dbReady = mongoose.connection.readyState === 1;
   const nativePing = dbReady ? await pingNativeMongo().catch(() => ({ connected: false })) : { connected: false };
