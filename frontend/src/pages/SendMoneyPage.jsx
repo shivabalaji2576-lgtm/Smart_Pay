@@ -368,6 +368,10 @@ export default function SendMoneyPage() {
       setFormError('Please enter a valid mobile number, UPI ID, SmartPay ID, or recipient identifier (min 3 characters).');
       return;
     }
+    if (/^\d+$/.test(trimmedRecipient) && trimmedRecipient.length !== 10) {
+      setFormError('Only 10 numbers allowed — mobile number must be 10 numbers.');
+      return;
+    }
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setFormError('Please enter a valid positive amount greater than ₹0.');
       return;
@@ -581,6 +585,11 @@ export default function SendMoneyPage() {
               placeholder="e.g. 9876501234, friend@okaxis, store@ybl, or priya3211@smartpay"
               className="sp-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm outline-none"
             />
+            {/^\d+$/.test(recipientIdentifier.trim()) && recipientIdentifier.trim().length > 10 && (
+              <p className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--sp-error-ink)' }}>
+                Only 10 numbers allowed — no more than 10 numbers ({recipientIdentifier.trim().length}/10).
+              </p>
+            )}
 
             {/* Partial digit autocomplete suggestions while entering a phone number */}
             {isPartialPhone && !selectedContact && (

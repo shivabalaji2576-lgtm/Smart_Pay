@@ -10,6 +10,7 @@ const {
  * Module 3 & 4: Clean Plain-JS Auth Request Validators
  * Zero third-party schema library required; every check is explicit and easy to read.
  */
+const MOBILE_ERR_MSG = 'Mobile number must be 10 numbers only (no more than 10 numbers).';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MOBILE_REGEX = /^\d{10}$/;
 const PIN_REGEX = /^(?:\d{4}|\d{6})$/;
@@ -42,7 +43,7 @@ const registerSchema = createSchema((body) => {
   const email = checkString(body.email, { label: 'Email', lowercase: true, pattern: EMAIL_REGEX, patternMessage: 'Valid email is required' });
   if (email.error) return fail('email', email.error);
 
-  const mobile = checkString(body.mobile, { label: 'Mobile number', pattern: MOBILE_REGEX, patternMessage: 'Valid 10-digit mobile number is required' });
+  const mobile = checkString(body.mobile, { label: 'Mobile number', pattern: MOBILE_REGEX, patternMessage: 'Mobile number must be 10 numbers only (no more than 10 numbers).' });
   if (mobile.error) return fail('mobile', mobile.error);
 
   const pwErr = validatePasswordStrength(body.password, 'password');
@@ -79,7 +80,7 @@ const loginSchema = createSchema((body) => {
   const identifier = checkString(body.identifier, { label: 'Email or mobile number', min: 3 });
   if (identifier.error) return fail('identifier', 'Email or mobile number is required');
   if (!identifier.value.includes('@') && /^[+\d\s()-]+$/.test(identifier.value) && !MOBILE_REGEX.test(identifier.value)) {
-    return fail('identifier', 'Login mobile number must be exactly 10 digits');
+    return fail('identifier', 'Mobile number must be 10 numbers only (no more than 10 numbers).');
   }
   if (typeof body.password !== 'string' || body.password.length < 1) {
     return fail('password', 'Password is required');
@@ -126,13 +127,13 @@ const changePasswordSchema = createSchema((body) => {
 });
 
 const mobileOnlySchema = createSchema((body) => {
-  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Valid 10-digit mobile number is required' });
+  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Mobile number must be 10 numbers only (no more than 10 numbers).' });
   if (mobile.error) return fail('mobile', mobile.error);
   return ok({ mobile: mobile.value });
 });
 
 const mobileOtpVerifySchema = createSchema((body) => {
-  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Valid 10-digit mobile number is required' });
+  const mobile = checkString(body.mobile, { pattern: MOBILE_REGEX, patternMessage: 'Mobile number must be 10 numbers only (no more than 10 numbers).' });
   if (mobile.error) return fail('mobile', mobile.error);
   const otp = checkString(body.otp, { min: 6, max: 6 });
   if (otp.error) return fail('otp', 'OTP must be 6 digits');

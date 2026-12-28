@@ -136,7 +136,7 @@ export function LoginPage() {
     if (e) e.preventDefault();
     const cleanMobile = mobile.trim();
     if (!/^\d{10}$/.test(cleanMobile)) {
-      toast.error('Enter a valid 10-digit mobile number.');
+      toast.error('Mobile number must be 10 numbers only (no more than 10 numbers).');
       return;
     }
     setOtpLoading(true);
@@ -166,7 +166,7 @@ export function LoginPage() {
     e.preventDefault();
     const cleanMobile = mobile.trim();
     if (!/^\d{10}$/.test(cleanMobile)) {
-      toast.error('Mobile number must be exactly 10 digits.');
+      toast.error('Mobile number must be 10 numbers only (no more than 10 numbers).');
       return;
     }
     setOtpLoading(true);
@@ -356,15 +356,17 @@ export function LoginPage() {
                       type="tel"
                       inputMode="numeric"
                       required
-                      minLength={10}
-                      maxLength={10}
-                      pattern="\d{10}"
                       value={mobile}
-                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      onChange={(e) => setMobile(e.target.value.replace(/\D/g, ''))}
                       className="sp-input w-full rounded-xl border border-[var(--sp-border)] bg-[var(--sp-surface-muted)] py-2.5 pl-10 pr-3 text-sm text-[var(--sp-text)] outline-none focus:border-[var(--sp-primary)]"
                       placeholder="Enter 10-digit mobile number"
                     />
                   </div>
+                  {mobile.length > 10 && (
+                    <p className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--sp-error-ink)' }}>
+                      Only 10 numbers allowed — no more than 10 numbers ({mobile.length}/10).
+                    </p>
+                  )}
                   {mobile.length > 0 && mobile.length < 10 && (
                     <p className="mt-1 text-[11px] text-[var(--sp-muted)]">
                       Enter a 10-digit mobile number ({mobile.length}/10)
@@ -568,7 +570,7 @@ export function RegisterPage() {
     if (isAlreadyCreated) return;
     const cleanMobile = mobile.trim();
     if (!/^\d{10}$/.test(cleanMobile)) {
-      toast.error('Enter a valid 10-digit mobile number.');
+      toast.error('Mobile number must be 10 numbers only (no more than 10 numbers).');
       return;
     }
     setSubmitting(true);
@@ -797,12 +799,9 @@ export function RegisterPage() {
                         type="tel"
                         inputMode="numeric"
                         required
-                        minLength={10}
-                        maxLength={10}
-                        pattern="\d{10}"
                         value={mobile}
                         onChange={(e) => {
-                          setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
+                          setMobile(e.target.value.replace(/\D/g, ''));
                           setMobileAlreadyExists(false);
                           setExistingAccountInfo(null);
                         }}
@@ -810,6 +809,11 @@ export function RegisterPage() {
                         placeholder="9876501234"
                       />
                     </div>
+                    {mobile.length > 10 && (
+                      <p className="mt-1 text-[11px] font-semibold" style={{ color: 'var(--sp-error-ink)' }}>
+                        Only 10 numbers allowed — no more than 10 numbers ({mobile.length}/10).
+                      </p>
+                    )}
                     {mobile.length > 0 && mobile.length < 10 && (
                       <p className="mt-1 text-[11px] text-[var(--sp-muted)]">
                         Enter a 10-digit mobile number ({mobile.length}/10)

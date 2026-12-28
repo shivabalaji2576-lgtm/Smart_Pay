@@ -143,6 +143,13 @@ export default function RechargeBillsPage() {
   function handleSubmit(e) {
     e.preventDefault();
     unlockPaymentAudio();
+    if (activeCategory === 'MOBILE_PREPAID') {
+      const cleanNum = customerNumber.trim();
+      if (!/^\d{10}$/.test(cleanNum)) {
+        toast.error('Only 10 numbers allowed — mobile number must be 10 numbers.');
+        return;
+      }
+    }
     const payableAmount = Number(selectedPlan ? selectedPlan.amount : amount);
     if (!Number.isFinite(payableAmount) || payableAmount <= 0) {
       toast.error('Please enter a valid payment amount.');
@@ -437,6 +444,11 @@ export default function RechargeBillsPage() {
                     }
                     className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
                   />
+                  {activeCategory === 'MOBILE_PREPAID' && customerNumber.replace(/\D/g, '').length > 10 && (
+                    <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      Only 10 numbers allowed — no more than 10 numbers ({customerNumber.replace(/\D/g, '').length}/10).
+                    </p>
+                  )}
                   {!catObj.isRecharge && (
                     <button
                       type="button"
