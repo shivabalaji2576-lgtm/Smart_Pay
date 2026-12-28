@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
 import {
@@ -86,6 +87,7 @@ function defaultValidUntilInput() {
 }
 
 export default function AutoPayPage() {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const walletBalance = Number(useSelector((s) => s.wallet?.wallet?.balance ?? 0));
   const [plans, setPlans] = useState([]);
@@ -341,18 +343,32 @@ export default function AutoPayPage() {
       onConfirmPin: async (pin) => {
         const res = await api.post('/subscriptions', { ...basePayload, transactionPin: pin });
         const createdSub = res.data?.data?.subscription;
-        if (payNow && !res.data?.data?.failed && (res.data?.data?.transaction || createdSub)) {
-          playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || createdSub?._id || Date.now()}`);
-        }
-        toast.success(res.data?.message || `AutoPay mandate authorized for ${modalForm.name}!`);
+        const txn = res.data?.data?.transaction || res.data?.data?.initialPayment?.transaction;
         setPinPrompt(null);
         setModalState(null);
         dispatch(fetchWallet());
-        await loadAll();
-        // After paying money, ask Pause/Cancel ONLY for users who selected Continue AutoPay
-        if (payNow && createdSub?.postValidityAction === 'CONTINUE_AUTOPAY') {
-          setPostRenewalSub(createdSub);
+        if (payNow && !res.data?.data?.failed && (txn || createdSub)) {
+          const soundKey = `autopay:${txn?._id || createdSub?._id || Date.now()}`;
+          playPaymentSuccessSound(soundKey);
+          navigate('/payment-success', {
+            state: {
+              title: 'Payment Successful',
+              subtitle: res.data?.message || `AutoPay mandate authorized & paid for ${modalForm.name}`,
+              amount: numericAmount,
+              recipient: modalForm.serviceProvider || modalForm.name,
+              category: 'AutoPay Subscription',
+              transactionId: txn?._id,
+              referenceId: txn?.referenceId || createdSub?.umn,
+              timestamp: txn?.createdAt,
+              soundKey,
+              returnTo: '/autopay',
+              returnLabel: 'Back to AutoPay',
+            },
+          });
+          return;
         }
+        toast.success(res.data?.message || `AutoPay mandate authorized for ${modalForm.name}!`);
+        await loadAll();
       },
     });
   }
@@ -361,22 +377,33 @@ export default function AutoPayPage() {
     unlockPaymentAudio();
     try {
       const res = await api.post(`/subscriptions/${subId}/${actionPath}`, extraBody);
+      const txn = res.data?.data?.transaction;
+      const updated = res.data?.data?.subscription;
       if ((actionPath === 'simulate-renewal' || actionPath === 'approve-renewal') && !res.data?.data?.failed) {
-        playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || `${subId}-${Date.now()}`}`);
+        const soundKey = `autopay:${txn?._id || `${subId}-${Date.now()}`}`;
+        playPaymentSuccessSound(soundKey);
+        dispatch(fetchWallet());
+        navigate('/payment-success', {
+          state: {
+            title: 'Payment Successful',
+            subtitle: successText,
+            amount: updated?.amount,
+            recipient: updated?.serviceProvider || updated?.name,
+            category: 'AutoPay Renewal',
+            transactionId: txn?._id,
+            referenceId: txn?.referenceId || updated?.umn,
+            timestamp: txn?.createdAt,
+            soundKey,
+            returnTo: '/autopay',
+            returnLabel: 'Back to AutoPay',
+          },
+        });
+        return;
       }
       toast.success(successText);
       dispatch(fetchWallet());
       await loadAll();
-      if ((actionPath === 'simulate-renewal' || actionPath === 'approve-renewal') && res.data?.data?.subscription) {
-        const updated = res.data.data.subscription;
-        if (updated.postValidityAction === 'CONTINUE_AUTOPAY') {
-          setPostRenewalSub(updated);
-        } else {
-          setPostRenewalSub(null);
-        }
-      } else {
-        setPostRenewalSub(null);
-      }
+      setPostRenewalSub(null);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Action failed');
     }
@@ -421,19 +448,33 @@ export default function AutoPayPage() {
             ? { chargeNow: true, transactionPin: pin, postValidityAction: chosenAction }
             : { transactionPin: pin, postValidityAction: chosenAction };
         const res = await api.post(`/subscriptions/${sub._id}/${actionPath}`, body);
-        if (!res.data?.data?.failed && (actionPath !== 'renew' || res.data?.data?.transaction)) {
-          playPaymentSuccessSound(`autopay:${res.data?.data?.transaction?._id || `${sub._id}-${Date.now()}`}`);
-        }
-        toast.success(successText);
+        const txn = res.data?.data?.transaction;
+        const updatedSub = res.data?.data?.subscription;
         setPinPrompt(null);
         dispatch(fetchWallet());
-        await loadAll();
-        const updatedSub = res.data?.data?.subscription;
-        if (updatedSub && chosenAction === 'CONTINUE_AUTOPAY') {
-          setPostRenewalSub(updatedSub);
-        } else {
-          setPostRenewalSub(null);
+        if (!res.data?.data?.failed && (actionPath !== 'renew' || txn)) {
+          const soundKey = `autopay:${txn?._id || `${sub._id}-${Date.now()}`}`;
+          playPaymentSuccessSound(soundKey);
+          navigate('/payment-success', {
+            state: {
+              title: 'Payment Successful',
+              subtitle: successText,
+              amount: updatedSub?.amount ?? sub.amount,
+              recipient: updatedSub?.serviceProvider || sub.serviceProvider || sub.name,
+              category: 'AutoPay Payment',
+              transactionId: txn?._id,
+              referenceId: txn?.referenceId || updatedSub?.umn,
+              timestamp: txn?.createdAt,
+              soundKey,
+              returnTo: '/autopay',
+              returnLabel: 'Back to AutoPay',
+            },
+          });
+          return;
         }
+        toast.success(successText);
+        await loadAll();
+        setPostRenewalSub(null);
       },
     });
   }
@@ -451,14 +492,25 @@ export default function AutoPayPage() {
         try {
           const res = await api.post('/subscriptions/process-due', { transactionPin: pin });
           const data = res.data.data;
-          if (data?.executedCount > 0) {
-            playPaymentSuccessSound(`autopay-due:${Date.now()}`);
-          }
-          toast.success(res.data.message || 'Checked due AutoPay instructions');
           setPinPrompt(null);
           if (data?.executedCount > 0) {
+            const soundKey = `autopay-due:${Date.now()}`;
+            playPaymentSuccessSound(soundKey);
             dispatch(fetchWallet());
+            navigate('/payment-success', {
+              state: {
+                title: 'Payment Successful',
+                subtitle: res.data.message || `Processed ${data.executedCount} due AutoPay payment(s).`,
+                recipient: `${data.executedCount} AutoPay Mandate(s)`,
+                category: 'Due AutoPay Execution',
+                soundKey,
+                returnTo: '/autopay',
+                returnLabel: 'Back to AutoPay',
+              },
+            });
+            return;
           }
+          toast.success(res.data.message || 'Checked due AutoPay instructions');
           await loadAll();
         } finally {
           setProcessingDue(false);

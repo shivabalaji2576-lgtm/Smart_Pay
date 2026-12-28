@@ -30,12 +30,9 @@ const billRoutes = require('./routes/billRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
-const refundRoutes = require('./routes/refundRoutes');
-const disputeRoutes = require('./routes/disputeRoutes');
 const merchantRoutes = require('./routes/merchantRoutes');
 const supportRoutes = require('./routes/supportRoutes');
 const adminRoutes = require('./routes/adminRoutes');
-const advertisementRoutes = require('./routes/advertisementRoutes');
 
 const app = express();
 
@@ -115,12 +112,9 @@ app.use('/api/bills', billRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/analytics', analyticsRoutes);
-app.use('/api/refunds', refundRoutes);
-app.use('/api/disputes', disputeRoutes);
 app.use('/api/merchant', merchantRoutes);
 app.use('/api/support', supportRoutes);
 app.use('/api/admin', adminRoutes);
-app.use('/api/ads', advertisementRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -2,7 +2,7 @@ const Wallet = require('../models/Wallet');
 const { Transaction } = require('../models/Transaction');
 const { BillPayment, RechargeTransaction } = require('../models/RechargeAndBill');
 const { Subscription } = require('../models/Subscription');
-const { Refund, Budget, ChatbotConversation } = require('../models/SupportAndGovernance');
+const { Budget, ChatbotConversation } = require('../models/SupportAndGovernance');
 const { TRANSACTION_STATUSES } = require('../constants');
 
 /**
@@ -21,7 +21,6 @@ async function buildUserFinancialContext(userId) {
     dueBills,
     subscriptions,
     recentRecharges,
-    refunds,
     budgets,
   ] = await Promise.all([
     Wallet.findOne({ userId }).lean(),
@@ -36,7 +35,6 @@ async function buildUserFinancialContext(userId) {
     BillPayment.find({ userId, status: { $in: ['DUE', 'OVERDUE'] } }).sort({ dueDate: 1 }).lean(),
     Subscription.find({ userId }).sort({ nextRenewalDate: 1 }).lean(),
     RechargeTransaction.find({ userId }).sort({ createdAt: -1 }).limit(5).lean(),
-    Refund.find({ userId }).sort({ createdAt: -1 }).limit(5).lean(),
     Budget.find({ userId, month: monthKey }).lean(),
   ]);
 
@@ -67,7 +65,6 @@ async function buildUserFinancialContext(userId) {
     dueBills,
     subscriptions,
     recentRecharges,
-    refunds,
     budgets,
   };
 }
@@ -150,15 +147,6 @@ function generateRuleBasedResponse(message, ctx, user) {
     }
     return ctx.failedTransactions
       .map((t) => `• ${t.referenceId} (₹${t.amount}): ${t.failureReason || 'Simulated processing error'}`)
-      .join('\n');
-  }
-
-  if (q.includes('refund')) {
-    if (!ctx.refunds.length) {
-      return 'You have no refund requests on record. You can request a refund on eligible transactions from the **Transactions** or **Refunds & Disputes** page.';
-    }
-    return ctx.refunds
-      .map((r) => `• ${r.refundRef}: ₹${r.amount} — Status: ${r.status}`)
       .join('\n');
   }
 

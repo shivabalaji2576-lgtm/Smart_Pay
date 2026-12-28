@@ -32,6 +32,7 @@ import SendMoneyPinPage from './pages/SendMoneyPinPage';
 import SendMoneyTrustPage from './pages/SendMoneyTrustPage';
 import SendMoneyConfirmPage from './pages/SendMoneyConfirmPage';
 import SendMoneyResultPage from './pages/SendMoneyResultPage';
+import PaymentSuccessPage from './pages/PaymentSuccessPage';
 import ReceiveMoneyPage from './pages/ReceiveMoneyPage';
 import BankBalancePage from './pages/BankBalancePage';
 import BankBalanceProviderAuthPage from './pages/BankBalanceProviderAuthPage';
@@ -50,7 +51,6 @@ import NotificationsPage from './pages/NotificationsPage';
 import ProfilePage from './pages/ProfilePage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import GlassWorkspacePage from './pages/GlassWorkspacePage';
-import RefundsDisputesPage from './pages/RefundsDisputesPage';
 import SupportPage from './pages/SupportPage';
 import { MerchantPortalPage, AdminDashboardPage } from './pages/MerchantAndAdminPages';
 
@@ -120,6 +120,7 @@ function AnimatedRoutes() {
         <Route path="send-money/trust" element={<SendMoneyTrustPage />} />
         <Route path="send-money/confirm" element={<SendMoneyConfirmPage />} />
         <Route path="send-money/result/:transactionId" element={<SendMoneyResultPage />} />
+        <Route path="payment-success" element={<PaymentSuccessPage />} />
         <Route path="receive-money" element={<ReceiveMoneyPage />} />
         <Route path="bank-balance" element={<BankBalancePage />} />
         <Route path="bank-balance/provider-auth/:enquiryId" element={<BankBalanceProviderAuthPage />} />
@@ -141,7 +142,6 @@ function AnimatedRoutes() {
         <Route path="glassmorphism" element={<GlassWorkspacePage />} />
         <Route path="glass-workspace" element={<Navigate to="/glassmorphism" replace />} />
         <Route path="glassy-dashboard" element={<Navigate to="/glassmorphism" replace />} />
-        <Route path="refunds-disputes" element={<RefundsDisputesPage />} />
         <Route path="support" element={<SupportPage />} />
         <Route
           path="merchant"

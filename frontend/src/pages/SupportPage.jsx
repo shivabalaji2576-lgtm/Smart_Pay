@@ -78,7 +78,6 @@ export default function SupportPage() {
             >
               <option value="GENERAL">General Help</option>
               <option value="TRANSACTION">Transaction Issue</option>
-              <option value="REFUND">Refund Support</option>
               <option value="ACCOUNT_SECURITY">Account Security</option>
               <option value="RECHARGE_BILL">Recharge & Bills</option>
               <option value="SUBSCRIPTION">Smart AutoPay</option>

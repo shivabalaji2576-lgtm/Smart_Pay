@@ -142,28 +142,13 @@ describe('Wallet, Double-Entry Ledger, Idempotency & Reversals', () => {
     expect(afterBal).toBe(beforeBal);
   });
 
-  test('Processes refund decision and credits wallet with consistent ledger', async () => {
+  test('Downloads PDF receipt for completed transfer', async () => {
     const transferRes = await request(app)
       .post('/api/wallet/transfer')
       .set('Authorization', `Bearer ${aaravToken}`)
       .send({ recipientIdentifier: priyaUser.smartPayId, amount: 250 });
+    expect(transferRes.status).toBe(201);
     const txnId = transferRes.body.data.transaction._id;
-    const balAfterTransfer = (await Wallet.findOne({ userId: aaravUser._id })).balance;
-
-    const reqRefund = await request(app)
-      .post('/api/refunds')
-      .set('Authorization', `Bearer ${aaravToken}`)
-      .send({ transactionId: txnId, reason: 'Duplicate simulated charge' });
-    expect(reqRefund.status).toBe(201);
-
-    const approveRefund = await request(app)
-      .patch(`/api/refunds/${reqRefund.body.data.refund._id}/decision`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'COMPLETED', reviewNotes: 'Verified' });
-    expect(approveRefund.status).toBe(200);
-
-    const balAfterRefund = (await Wallet.findOne({ userId: aaravUser._id })).balance;
-    expect(balAfterRefund).toBe(balAfterTransfer + 250);
 
     // Download PDF receipt for transaction
     const receiptRes = await request(app)

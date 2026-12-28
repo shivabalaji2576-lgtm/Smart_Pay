@@ -143,12 +143,10 @@ export function AdminDashboardPage() {
   const [users, setUsers] = useState([]);
   const [fraudReports, setFraudReports] = useState([]);
   const [merchants, setMerchants] = useState([]);
-  const [refunds, setRefunds] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
 
   const isAdmin = user?.role === 'ADMIN';
   const canModerate = ['ADMIN', 'MODERATOR'].includes(user?.role);
-  const canSupport = ['ADMIN', 'SUPPORT_AGENT'].includes(user?.role);
 
   async function loadOps() {
     try {
@@ -158,10 +156,6 @@ export function AdminDashboardPage() {
       if (canModerate) {
         const fr = await api.get('/admin/fraud-reports');
         setFraudReports(fr.data.data.reports || []);
-      }
-      if (canSupport) {
-        const rf = await api.get('/refunds', { params: { scope: 'all' } });
-        setRefunds(rf.data.data.refunds || []);
       }
       if (isAdmin) {
         const [uRes, mRes, aRes] = await Promise.all([
@@ -194,12 +188,6 @@ export function AdminDashboardPage() {
     loadOps();
   }
 
-  async function decideRefund(id, status) {
-    await api.patch(`/refunds/${id}/decision`, { status, reviewNotes: `Processed by ${user.role}` });
-    toast.success(`Refund ${status}`);
-    loadOps();
-  }
-
   async function toggleUserStatus(u) {
     const next = u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     await api.patch(`/admin/users/${u._id}/status`, { status: next });
@@ -218,13 +206,12 @@ export function AdminDashboardPage() {
       </div>
 
       {stats && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
             { label: 'Total Users', val: stats.totalUsers, isINR: false },
             { label: 'Simulated Txns', val: stats.totalTransactions, isINR: false },
             { label: 'Simulated Volume', val: stats.totalSimulatedVolume, isINR: true },
             { label: 'Open Fraud Reports', val: stats.openFraudReports, isINR: false },
-            { label: 'Pending Refunds', val: stats.pendingRefunds, isINR: false },
           ].map((s) => (
             <Card key={s.label} padding="p-4" animateIn>
               <p className="text-xs text-[var(--sp-muted)]">{s.label}</p>
@@ -261,41 +248,6 @@ export function AdminDashboardPage() {
                 >
                   Dismiss
                 </button>
-              </div>
-            </div>
-          ))}
-        </Card>
-      )}
-
-      {canSupport && refunds.length > 0 && (
-        <Card className="space-y-3">
-          <h2 className="text-sm font-bold">Refund Requests Queue</h2>
-          {refunds.slice(0, 8).map((rf) => (
-            <div key={rf._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-              <div>
-                <p className="font-bold">{rf.refundRef} • {formatINR(rf.amount)}</p>
-                <p className="text-[var(--sp-muted)]">{rf.reason}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge status={rf.status}>{rf.status}</Badge>
-                {rf.status !== 'COMPLETED' && rf.status !== 'REJECTED' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => decideRefund(rf._id, 'COMPLETED')}
-                      className="rounded-lg bg-[var(--sp-success)] px-2.5 py-1 font-bold text-white"
-                    >
-                      Approve & Credit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => decideRefund(rf._id, 'REJECTED')}
-                      className="rounded-lg bg-[var(--sp-error)] px-2.5 py-1 font-bold text-white"
-                    >
-                      Reject
-                    </button>
-                  </>
-                )}
               </div>
             </div>
           ))}

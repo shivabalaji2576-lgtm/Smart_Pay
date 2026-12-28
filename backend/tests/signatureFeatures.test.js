@@ -23,7 +23,7 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
     await teardownTestDb();
   });
 
-  test('Smart AutoPay: Pause shows PAUSE_PENDING until provider confirms PAUSED; Cancel shows CANCEL_PENDING until CANCELLED', async () => {
+  test('Smart AutoPay: Pause shows PAUSE_PENDING until provider confirms PAUSED; Cancel stays ACTIVE until validity ends and shows CANCEL_PENDING after validity', async () => {
     const createSub = await request(app)
       .post('/api/subscriptions')
       .set('Authorization', `Bearer ${aaravToken}`)
@@ -51,7 +51,21 @@ describe('Signature Features: Smart AutoPay, Recipient Trust & QR Shield', () =>
     expect(pauseConfirm.status).toBe(200);
     expect(pauseConfirm.body.data.subscription.status).toBe('PAUSED');
 
-    // Cancel workflow -> CANCEL_PENDING until confirmed CANCELLED
+    // Cancel while validity remains -> must stay ACTIVE with STOP_AFTER_VALIDITY (never stop same day)
+    const cancelDuringValidity = await request(app)
+      .post(`/api/subscriptions/${subId}/cancel`)
+      .set('Authorization', `Bearer ${aaravToken}`);
+    expect(cancelDuringValidity.status).toBe(200);
+    expect(cancelDuringValidity.body.data.subscription.status).toBe('ACTIVE');
+    expect(cancelDuringValidity.body.data.subscription.mandateStatus).toBe('REVOKED');
+    expect(cancelDuringValidity.body.data.subscription.postValidityAction).toBe('STOP_AFTER_VALIDITY');
+
+    // Once validity has ended -> /cancel transitions to CANCEL_PENDING until confirmed CANCELLED
+    const { Subscription } = require('../src/models/Subscription');
+    await Subscription.findByIdAndUpdate(subId, {
+      nextRenewalDate: new Date(Date.now() - 60000),
+    });
+
     const cancelReq = await request(app)
       .post(`/api/subscriptions/${subId}/cancel`)
       .set('Authorization', `Bearer ${aaravToken}`);

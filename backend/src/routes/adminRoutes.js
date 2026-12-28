@@ -1,6 +1,5 @@
 const express = require('express');
 const adminController = require('../controllers/adminController');
-const adController = require('../controllers/advertisementController');
 const { authenticate, authorize } = require('../middleware/auth');
 const { ROLES } = require('../constants');
 
@@ -35,13 +34,5 @@ router.get('/providers', authorize(ROLES.ADMIN), adminController.listProviders);
 router.patch('/providers/:id/toggle', authorize(ROLES.ADMIN), adminController.toggleProvider);
 router.get('/notification-templates', authorize(ROLES.ADMIN), adminController.listNotificationTemplates);
 router.put('/notification-templates/:id', authorize(ROLES.ADMIN), adminController.updateNotificationTemplate);
-
-// Administrator-only Advertisement Management & Analytics
-router.get('/ads', authorize(ROLES.ADMIN), adController.adminListAds);
-router.post('/ads/upload-image', authorize(ROLES.ADMIN), adController.adminUploadBannerImage);
-router.post('/ads', authorize(ROLES.ADMIN), adController.adminCreateAd);
-router.put('/ads/:id', authorize(ROLES.ADMIN), adController.adminUpdateAd);
-router.patch('/ads/:id/status', authorize(ROLES.ADMIN), adController.adminToggleStatus);
-router.delete('/ads/:id', authorize(ROLES.ADMIN), adController.adminDeleteAd);
 
 module.exports = router;

@@ -2,7 +2,6 @@ const QRCode = require('qrcode');
 const { Merchant, MerchantVerification } = require('../models/Merchant');
 const { Transaction } = require('../models/Transaction');
 const { PaymentRequest } = require('../models/Beneficiary');
-const { Refund } = require('../models/SupportAndGovernance');
 const { ROLES, MERCHANT_VERIFICATION_STATUSES } = require('../constants');
 const ApiError = require('../utils/ApiError');
 const { generateReference } = require('../utils/helpers');
@@ -19,9 +18,6 @@ async function getMerchantDashboard(req, res) {
     MerchantVerification.find({ merchantId: merchant._id }).sort({ createdAt: -1 }).limit(5),
     PaymentRequest.find({ requesterUserId: req.user._id }).sort({ createdAt: -1 }).limit(15),
   ]);
-
-  const merchantTxnIds = incomingTxns.map((t) => t.metadata?.linkedDebitTxnId).filter(Boolean);
-  const refundRequests = await Refund.find({ transactionId: { $in: merchantTxnIds } }).sort({ createdAt: -1 });
 
   const qrPayloadObj = {
     protocol: 'SMARTPAY_QR_V1',
@@ -43,7 +39,6 @@ async function getMerchantDashboard(req, res) {
       incomingTransactions: incomingTxns,
       verifications,
       paymentRequests,
-      refundRequests,
     },
   });
 }

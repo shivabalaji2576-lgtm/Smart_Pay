@@ -18,7 +18,7 @@ export default function AssistantPage() {
     {
       role: 'assistant',
       content:
-        'Welcome to SmartPay Assistant! I can analyze your simulated transactions, monthly spending, upcoming bills, recharge failures, refunds, and subscriptions. Note: For security, I cannot execute payments or ask for passwords, OTPs, or PINs.',
+        'Welcome to SmartPay Assistant! I can analyze your simulated transactions, monthly spending, upcoming bills, recharge failures, and subscriptions. Note: For security, I cannot execute payments or ask for passwords, OTPs, or PINs.',
       mode: 'RULE_BASED_FALLBACK',
     },
   ]);

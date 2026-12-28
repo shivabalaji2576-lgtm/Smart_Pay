@@ -14,7 +14,6 @@ import {
   Bell,
   UserCircle,
   BarChart3,
-  RotateCcw,
   LifeBuoy,
   Store,
   Shield,
@@ -53,7 +52,6 @@ const PRIMARY_NAV = [
 
 const SECONDARY_NAV = [
   { to: '/analytics', label: 'Spending Analytics', icon: BarChart3 },
-  { to: '/refunds-disputes', label: 'Refunds & Disputes', icon: RotateCcw },
   { to: '/support', label: 'Help & Support', icon: LifeBuoy },
 ];
 

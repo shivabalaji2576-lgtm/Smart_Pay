@@ -1,58 +1,5 @@
 const mongoose = require('mongoose');
-const { REFUND_STATUSES, DISPUTE_STATUSES, TRANSACTION_CATEGORIES } = require('../constants');
-
-const refundSchema = new mongoose.Schema(
-  {
-    refundRef: { type: String, required: true, unique: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    transactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction', required: true, index: true },
-    amount: { type: Number, required: true, min: 1 },
-    reason: { type: String, required: true, trim: true, maxlength: 500 },
-    status: {
-      type: String,
-      enum: Object.values(REFUND_STATUSES),
-      default: REFUND_STATUSES.REQUESTED,
-      index: true,
-    },
-    reviewerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    reviewNotes: { type: String, default: '' },
-    refundTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction', default: null },
-    completedAt: { type: Date, default: null },
-  },
-  { timestamps: true }
-);
-
-const disputeSchema = new mongoose.Schema(
-  {
-    disputeRef: { type: String, required: true, unique: true },
-    userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    transactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Transaction', required: true, index: true },
-    category: {
-      type: String,
-      enum: ['UNAUTHORIZED_TRANSACTION', 'WRONG_RECIPIENT', 'SERVICE_NOT_RECEIVED', 'DUPLICATE_CHARGE', 'RECHARGE_FAILED_DEBITED', 'OTHER'],
-      required: true,
-    },
-    explanation: { type: String, required: true, trim: true, maxlength: 1000 },
-    evidenceNote: { type: String, default: '' },
-    status: {
-      type: String,
-      enum: Object.values(DISPUTE_STATUSES),
-      default: DISPUTE_STATUSES.OPEN,
-      index: true,
-    },
-    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
-    resolutionNotes: { type: String, default: '' },
-    updates: [
-      {
-        authorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-        authorRole: String,
-        message: String,
-        createdAt: { type: Date, default: Date.now },
-      },
-    ],
-  },
-  { timestamps: true }
-);
+const { TRANSACTION_CATEGORIES } = require('../constants');
 
 const budgetSchema = new mongoose.Schema(
   {
@@ -77,7 +24,7 @@ const supportTicketSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     category: {
       type: String,
-      enum: ['TRANSACTION', 'REFUND', 'ACCOUNT_SECURITY', 'RECHARGE_BILL', 'SUBSCRIPTION', 'GENERAL'],
+      enum: ['TRANSACTION', 'ACCOUNT_SECURITY', 'RECHARGE_BILL', 'SUBSCRIPTION', 'GENERAL'],
       required: true,
     },
     subject: { type: String, required: true, trim: true, maxlength: 180 },
@@ -138,8 +85,6 @@ const chatbotConversationSchema = new mongoose.Schema(
 );
 
 module.exports = {
-  Refund: mongoose.model('Refund', refundSchema),
-  Dispute: mongoose.model('Dispute', disputeSchema),
   Budget: mongoose.model('Budget', budgetSchema),
   SupportTicket: mongoose.model('SupportTicket', supportTicketSchema),
   SupportMessage: mongoose.model('SupportMessage', supportMessageSchema),

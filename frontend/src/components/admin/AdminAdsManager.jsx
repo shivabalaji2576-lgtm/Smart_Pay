@@ -12,7 +12,13 @@ import {
   TrendingUp,
   Upload,
 } from 'lucide-react';
-import api from '../../services/api';
+import {
+  createAd,
+  deleteAd as deleteStoredAd,
+  listAdminAds,
+  updateAd,
+  updateAdStatus,
+} from '../../services/adStore';
 import { Badge, Card } from '../common/UI';
 import { formatDateTime } from '../../utils/format';
 import { resolveBannerImageUrl } from '../ads/AdCarousel';
@@ -80,16 +86,14 @@ export default function AdminAdsManager() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(() => createDefaultForm());
 
-  async function loadAds() {
+  function loadAds() {
     setLoading(true);
     try {
-      const res = await api.get('/admin/ads', {
-        params: statusFilter !== 'ALL' ? { status: statusFilter } : {},
-      });
-      setAds(res.data.data.ads || []);
-      setSummary(res.data.data.summary || null);
+      const data = listAdminAds({ status: statusFilter });
+      setAds(data.ads || []);
+      setSummary(data.summary || null);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to load advertisements');
+      toast.error(err.message || 'Failed to load advertisements');
     } finally {
       setLoading(false);
     }
@@ -106,25 +110,20 @@ export default function AdminAdsManager() {
       toast.error('Upload PNG, JPEG, or WEBP banner images only');
       return;
     }
-    if (file.size > 4.5 * 1024 * 1024) {
-      toast.error('Image must be under 4.5 MB');
+    if (file.size > 1.5 * 1024 * 1024) {
+      toast.error('Image must be under 1.5 MB for frontend storage');
       return;
     }
     setUploadingImg(true);
     const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const res = await api.post('/admin/ads/upload-image', {
-          mimeType: file.type,
-          dataBase64: String(reader.result || ''),
-        });
-        setForm((prev) => ({ ...prev, imageUrl: res.data.data.imageUrl }));
-        toast.success('Banner image uploaded cleanly');
-      } catch (err) {
-        toast.error(err.response?.data?.message || 'Banner upload failed');
-      } finally {
-        setUploadingImg(false);
-      }
+    reader.onload = () => {
+      setForm((prev) => ({ ...prev, imageUrl: String(reader.result || '') }));
+      toast.success('Banner image loaded locally');
+      setUploadingImg(false);
+    };
+    reader.onerror = () => {
+      toast.error('Could not read banner image');
+      setUploadingImg(false);
     };
     reader.readAsDataURL(file);
   }
@@ -140,17 +139,17 @@ export default function AdminAdsManager() {
         endDate: new Date(form.endDate).toISOString(),
       };
       if (editingId) {
-        await api.put(`/admin/ads/${editingId}`, payload);
+        updateAd(editingId, payload);
         toast.success('Advertisement campaign updated');
       } else {
-        await api.post('/admin/ads', payload);
+        createAd(payload);
         toast.success('Promotional advertisement created');
       }
       setEditingId(null);
       setForm(createDefaultForm());
       loadAds();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not save advertisement');
+      toast.error(err.message || 'Could not save advertisement');
     } finally {
       setSaving(false);
     }
@@ -176,20 +175,20 @@ export default function AdminAdsManager() {
     });
   }
 
-  async function toggleStatus(ad) {
+  function toggleStatus(ad) {
     const nextStatus = ad.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
     try {
-      await api.patch(`/admin/ads/${ad.id}/status`, { status: nextStatus });
+      updateAdStatus(ad.id, nextStatus);
       toast.success(`Advertisement ${nextStatus.toLowerCase()}`);
       loadAds();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Status change failed');
+      toast.error(err.message || 'Status change failed');
     }
   }
 
-  async function deleteAd(adId) {
+  function deleteAd(adId) {
     try {
-      await api.delete(`/admin/ads/${adId}`);
+      deleteStoredAd(adId);
       toast.success('Advertisement deleted');
       if (editingId === adId) {
         setEditingId(null);
@@ -197,7 +196,7 @@ export default function AdminAdsManager() {
       }
       loadAds();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Delete failed');
+      toast.error(err.message || 'Delete failed');
     }
   }
 
@@ -441,7 +440,7 @@ export default function AdminAdsManager() {
             type="text"
             value={form.imageUrl}
             onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-            placeholder="Or image URL (/uploads/ads/... or https://...)"
+            placeholder="Or image URL (https://...)"
             className="min-w-0 w-full flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 sm:min-w-[220px]"
           />
           {form.imageUrl && (

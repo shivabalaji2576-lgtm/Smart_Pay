@@ -36,7 +36,7 @@ export function getStatusTone(status) {
     return 'error';
   }
   if (
-    ['PENDING', 'PAUSE_PENDING', 'CANCEL_PENDING', 'MEDIUM_RISK', 'UNKNOWN_DESTINATION', 'UNDER_REVIEW', 'REFUND_PENDING', 'REQUESTED', 'PAUSED', 'DUE', 'APPEALED', 'IN_PROGRESS'].includes(s)
+    ['PENDING', 'PAUSE_PENDING', 'CANCEL_PENDING', 'MEDIUM_RISK', 'UNKNOWN_DESTINATION', 'UNDER_REVIEW', 'REQUESTED', 'PAUSED', 'DUE', 'APPEALED', 'IN_PROGRESS'].includes(s)
   ) {
     return 'warning';
   }

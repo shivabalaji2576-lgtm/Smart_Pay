@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Search, Download, Receipt, ArrowUpRight, ArrowDownLeft, RotateCcw, X } from 'lucide-react';
+import { Search, Download, Receipt, ArrowUpRight, ArrowDownLeft, X } from 'lucide-react';
 import api from '../services/api';
 import { AnimatePresence } from 'framer-motion';
 import { Card, Badge, EmptyState, SkeletonCard } from '../components/common/UI';
@@ -9,7 +8,6 @@ import { MotionButton, StaggerContainer, StaggerItem } from '../components/commo
 import { formatINR, formatDateTime } from '../utils/format';
 
 export default function TransactionsPage() {
-  const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [filters, setFilters] = useState({
@@ -113,7 +111,7 @@ export default function TransactionsPage() {
               className="min-w-0 w-full cursor-pointer truncate bg-transparent px-2 py-2 text-[11px] font-semibold text-[var(--sp-text)] outline-none sm:px-3 sm:text-xs"
             >
               <option value="">All Status</option>
-              {['SUCCESS', 'FAILED', 'PENDING', 'REVERSED', 'REFUND_PENDING', 'REFUNDED'].map((s) => (
+              {['SUCCESS', 'FAILED', 'PENDING', 'REVERSED'].map((s) => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -284,15 +282,6 @@ export default function TransactionsPage() {
               >
                 <Download className="h-3.5 w-3.5" /> PDF Receipt
               </button>
-              {selectedTxn.direction === 'DEBIT' && (
-                <button
-                  type="button"
-                  onClick={() => navigate(`/refunds-disputes?txn=${selectedTxn._id}`)}
-                  className="flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-white"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Refund / Dispute
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => setSelectedTxn(null)}

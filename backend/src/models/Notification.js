@@ -16,7 +16,7 @@ const notificationSchema = new mongoose.Schema(
     relatedEntityId: { type: String, default: null },
     relatedEntityType: {
       type: String,
-      enum: ['TRANSACTION', 'SUBSCRIPTION', 'BILL', 'RECHARGE', 'SECURITY', 'FRAUD_REPORT', 'REFUND', 'DISPUTE', 'SUPPORT_TICKET', 'MERCHANT', null],
+      enum: ['TRANSACTION', 'SUBSCRIPTION', 'BILL', 'RECHARGE', 'SECURITY', 'FRAUD_REPORT', 'SUPPORT_TICKET', 'MERCHANT', null],
       default: null,
     },
     actionUrl: { type: String, default: '' },

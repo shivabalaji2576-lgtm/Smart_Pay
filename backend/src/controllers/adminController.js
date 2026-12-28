@@ -5,15 +5,11 @@ const { FraudReport } = require('../models/FraudAndQr');
 const { ServiceProvider } = require('../models/RechargeAndBill');
 const { NotificationTemplate } = require('../models/Notification');
 const {
-  Refund,
-  Dispute,
   SupportTicket,
   AuditLog,
 } = require('../models/SupportAndGovernance');
 const {
   TRANSACTION_STATUSES,
-  REFUND_STATUSES,
-  DISPUTE_STATUSES,
   FRAUD_REPORT_STATUSES,
   MERCHANT_VERIFICATION_STATUSES,
   NOTIFICATION_CATEGORIES,
@@ -32,8 +28,6 @@ async function getDashboardStats(_req, res) {
     successfulTransactions,
     failedTransactions,
     volumeAgg,
-    pendingRefunds,
-    pendingDisputes,
     openFraudReports,
     pendingMerchants,
     openSupportTickets,
@@ -47,8 +41,6 @@ async function getDashboardStats(_req, res) {
       { $match: { status: TRANSACTION_STATUSES.SUCCESS, direction: 'DEBIT' } },
       { $group: { _id: null, totalVolume: { $sum: '$amount' } } },
     ]),
-    Refund.countDocuments({ status: { $in: [REFUND_STATUSES.REQUESTED, REFUND_STATUSES.UNDER_REVIEW] } }),
-    Dispute.countDocuments({ status: { $in: [DISPUTE_STATUSES.OPEN, DISPUTE_STATUSES.UNDER_REVIEW] } }),
     FraudReport.countDocuments({
       status: {
         $in: [FRAUD_REPORT_STATUSES.SUBMITTED, FRAUD_REPORT_STATUSES.UNDER_REVIEW, FRAUD_REPORT_STATUSES.APPEALED],
@@ -72,8 +64,6 @@ async function getDashboardStats(_req, res) {
         successfulTransactions,
         failedTransactions,
         totalSimulatedVolume: volumeAgg[0]?.totalVolume || 0,
-        pendingRefunds,
-        pendingDisputes,
         openFraudReports,
         pendingMerchants,
         openSupportTickets,

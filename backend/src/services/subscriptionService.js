@@ -547,8 +547,11 @@ async function confirmProviderPause(userId, subscriptionId) {
 
 /**
  * Stop/Cancel:
- * Revokes payment mandate immediately and marks subscription CANCEL_PENDING until
- * the simulated merchant confirms cancellation.
+ * Revokes payment mandate immediately.
+ * If the subscription still has remaining validity (nextRenewalDate > now),
+ * keeps it ACTIVE with postValidityAction='STOP_AFTER_VALIDITY' so it stops
+ * automatically after validity ends instead of stopping on the same day.
+ * If validity has already ended, marks CANCEL_PENDING until confirmed CANCELLED.
  */
 async function requestCancelSubscription(userId, subscriptionId, { autoConfirmDelayMs = 0 } = {}) {
   const sub = await Subscription.findOne({ _id: subscriptionId, userId });
@@ -557,10 +560,50 @@ async function requestCancelSubscription(userId, subscriptionId, { autoConfirmDe
     return sub;
   }
 
+  const now = new Date();
+  const hasRemainingValidity = Boolean(sub.nextRenewalDate && new Date(sub.nextRenewalDate) > now);
+
   sub.mandateStatus = MANDATE_STATUSES.REVOKED;
-  sub.status = SUBSCRIPTION_STATUSES.CANCEL_PENDING;
+  sub.postValidityAction = 'STOP_AFTER_VALIDITY';
   sub.awaitingManualApproval = false;
-  sub.cancelRequestedAt = new Date();
+  sub.pausedUntil = null;
+  sub.cancelRequestedAt = sub.cancelRequestedAt || now;
+
+  if (hasRemainingValidity) {
+    sub.status = SUBSCRIPTION_STATUSES.ACTIVE;
+    sub.providerNotes =
+      'AutoPay cancelled. Subscription remains ACTIVE and working until current validity ends, then stops automatically.';
+    await sub.save();
+
+    await SubscriptionPayment.findOneAndUpdate(
+      { subscriptionId: sub._id, userId },
+      { userDecision: 'STOP_AFTER_VALIDITY' },
+      { sort: { createdAt: -1 } }
+    );
+
+    await createAndDispatchNotification({
+      userId,
+      type: 'SUBSCRIPTION_CANCEL_REQUESTED',
+      category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
+      title: `AutoPay Cancelled: ${sub.name}`,
+      message: `AutoPay stopped for ${sub.name}. Your subscription remains active until validity ends, then cancels automatically.`,
+      relatedEntityId: sub._id,
+      relatedEntityType: 'SUBSCRIPTION',
+      actionUrl: '/autopay',
+    });
+
+    await logAudit({
+      actorId: userId,
+      action: 'SUBSCRIPTION_CANCEL_REQUESTED',
+      targetType: 'Subscription',
+      targetId: sub._id,
+      metadata: { postValidityAction: 'STOP_AFTER_VALIDITY', scheduledAfterValidity: true },
+    });
+
+    return sub;
+  }
+
+  sub.status = SUBSCRIPTION_STATUSES.CANCEL_PENDING;
   sub.providerNotes = 'Payment mandate revoked. Waiting for simulated service provider cancellation confirmation.';
   await sub.save();
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import toast from 'react-hot-toast';
 import {
@@ -48,6 +48,7 @@ const CATEGORIES = [
 ];
 
 export default function RechargeBillsPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const dispatch = useDispatch();
   const initialCat = searchParams.get('tab') || 'MOBILE_PREPAID';
@@ -180,9 +181,27 @@ export default function RechargeBillsPage() {
               toast.error(res.data.message);
               setPaymentOutcome({ status: 'failed', message: res.data.message, key: Date.now() });
             } else {
-              playPaymentSuccessSound(`recharge:${res.data?.data?.transaction?._id || idempotencyKey}`);
-              toast.success(res.data.message);
-              setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
+              const txn = res.data?.data?.transaction;
+              const soundKey = `recharge:${txn?._id || idempotencyKey}`;
+              playPaymentSuccessSound(soundKey);
+              setPinPrompt(null);
+              dispatch(fetchWallet());
+              navigate('/payment-success', {
+                state: {
+                  title: 'Payment Successful',
+                  subtitle: res.data.message,
+                  amount: payableAmount,
+                  recipient: customerNumber,
+                  category: catObj.label,
+                  transactionId: txn?._id,
+                  referenceId: txn?.referenceId,
+                  timestamp: txn?.createdAt,
+                  soundKey,
+                  returnTo: '/recharge-bills',
+                  returnLabel: 'Back to Recharges & Bills',
+                },
+              });
+              return;
             }
           } else {
             const res = await api.post(
@@ -199,10 +218,28 @@ export default function RechargeBillsPage() {
               },
               { headers: { 'Idempotency-Key': idempotencyKey } }
             );
-            playPaymentSuccessSound(`bill:${res.data?.data?.transaction?._id || idempotencyKey}`);
-            toast.success(res.data.message);
-            setPaymentOutcome({ status: 'success', message: res.data.message, key: Date.now() });
+            const txn = res.data?.data?.transaction;
+            const soundKey = `bill:${txn?._id || idempotencyKey}`;
+            playPaymentSuccessSound(soundKey);
             setFetchedBill(null);
+            setPinPrompt(null);
+            dispatch(fetchWallet());
+            navigate('/payment-success', {
+              state: {
+                title: 'Payment Successful',
+                subtitle: res.data.message,
+                amount: payableAmount,
+                recipient: customerNumber,
+                category: catObj.label,
+                transactionId: txn?._id,
+                referenceId: txn?.referenceId,
+                timestamp: txn?.createdAt,
+                soundKey,
+                returnTo: '/recharge-bills',
+                returnLabel: 'Back to Recharges & Bills',
+              },
+            });
+            return;
           }
           setPinPrompt(null);
           dispatch(fetchWallet());
@@ -242,11 +279,26 @@ export default function RechargeBillsPage() {
           idempotencyKey,
           transactionPin: pin,
         });
-        playPaymentSuccessSound(`bill:${res.data?.data?.transaction?._id || idempotencyKey}`);
-        toast.success(`Paid simulated bill ${bill.billNumber}!`);
+        const txn = res.data?.data?.transaction;
+        const soundKey = `bill:${txn?._id || idempotencyKey}`;
+        playPaymentSuccessSound(soundKey);
         setPinPrompt(null);
         dispatch(fetchWallet());
-        loadAllHistory();
+        navigate('/payment-success', {
+          state: {
+            title: 'Payment Successful',
+            subtitle: `Paid bill ${bill.billNumber}`,
+            amount: bill.amount,
+            recipient: `${bill.providerName} (${bill.consumerNumber})`,
+            category: 'Bill Payment',
+            transactionId: txn?._id,
+            referenceId: txn?.referenceId,
+            timestamp: txn?.createdAt,
+            soundKey,
+            returnTo: '/recharge-bills',
+            returnLabel: 'Back to Recharges & Bills',
+          },
+        });
       },
     });
   }

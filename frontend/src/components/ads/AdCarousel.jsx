@@ -13,9 +13,13 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import api from '../../services/api';
+import {
+  getActiveAds,
+  recordAdClick,
+  recordAdImpression,
+  subscribeAdsUpdated,
+} from '../../services/adStore';
 import { ShimmerBlock } from '../common/MotionPrimitives';
-import { resolveBackendOrigin } from '../../utils/runtimeUrls';
 import { formatDate } from '../../utils/format';
 
 const GRADIENT_MAP = {
@@ -57,12 +61,12 @@ function saveDismissedAdId(adId) {
 
 export function resolveBannerImageUrl(imageUrl) {
   if (!imageUrl) return '';
-  if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+  if (
+    imageUrl.startsWith('http://') ||
+    imageUrl.startsWith('https://') ||
+    imageUrl.startsWith('data:image/')
+  ) {
     return imageUrl;
-  }
-  if (imageUrl.startsWith('/uploads/')) {
-    const backendOrigin = resolveBackendOrigin();
-    return `${backendOrigin}${imageUrl}`;
   }
   return '';
 }
@@ -103,15 +107,12 @@ export default function AdCarousel({
   const viewSessionKeyRef = useRef(`sp-${Math.random().toString(36).slice(2, 10)}`);
   const wrapTimeoutRef = useRef(null);
 
-  const loadAds = useCallback(async () => {
+  const loadAds = useCallback(() => {
     if (isRestrictedPaymentRoute) return;
     setLoading(true);
     setFetchError(false);
     try {
-      const res = carousel
-        ? await api.get('/ads/active', { params: { carousel: 'true', limit: 5 } })
-        : await api.get(`/ads/placement/${placement}`);
-      const list = Array.isArray(res.data?.data?.ads) ? res.data.data.ads : [];
+      const list = getActiveAds({ placement, carousel, limit: 5 });
       setAds(list.slice(0, 5));
     } catch {
       setFetchError(true);
@@ -122,6 +123,7 @@ export default function AdCarousel({
 
   useEffect(() => {
     loadAds();
+    return subscribeAdsUpdated(loadAds);
   }, [loadAds]);
 
   useEffect(() => {
@@ -166,14 +168,12 @@ export default function AdCarousel({
 
   const activeAd = visibleAds[activeDotIndex] || null;
 
-  // Record impression once per visible ad inside this view session (backend also dedupes)
+  // Record impression once per visible ad inside this view session (frontend-only store)
   useEffect(() => {
     if (isRestrictedPaymentRoute || !activeAd) return;
     if (trackedImpressionsRef.current.has(activeAd.id)) return;
     trackedImpressionsRef.current.add(activeAd.id);
-    api
-      .post(`/ads/${activeAd.id}/impression`, { viewSessionKey: viewSessionKeyRef.current })
-      .catch(() => {});
+    recordAdImpression(activeAd.id, viewSessionKeyRef.current);
   }, [activeAd, isRestrictedPaymentRoute]);
 
   const handleNext = useCallback(() => {
@@ -258,12 +258,8 @@ export default function AdCarousel({
     handleNext,
   ]);
 
-  async function handleAdClick(ad) {
-    try {
-      await api.post(`/ads/${ad.id}/click`);
-    } catch {
-      // Non-blocking analytics
-    }
+  function handleAdClick(ad) {
+    recordAdClick(ad.id);
     const dest = ad.destinationUrl || '/';
     if (dest.startsWith('/')) {
       navigate(dest);

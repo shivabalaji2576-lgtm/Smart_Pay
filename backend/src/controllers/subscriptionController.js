@@ -167,9 +167,13 @@ async function confirmProviderPause(req, res) {
 
 async function cancelSubscription(req, res) {
   const subscription = await subscriptionService.requestCancelSubscription(req.user._id, req.params.id);
+  const scheduledAfterValidity =
+    subscription.status === 'ACTIVE' && subscription.postValidityAction === 'STOP_AFTER_VALIDITY';
   res.json({
     success: true,
-    message: 'Cancellation requested and payment mandate revoked. Awaiting simulated provider confirmation.',
+    message: scheduledAfterValidity
+      ? 'AutoPay cancelled. Subscription remains active until current validity ends, then stops automatically.'
+      : 'Cancellation requested and payment mandate revoked. Awaiting simulated provider confirmation.',
     data: { subscription },
   });
 }

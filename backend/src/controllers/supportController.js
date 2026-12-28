@@ -33,13 +33,6 @@ const FAQS = [
     answer:
       'Never. SmartPay does not store or collect real UPI PINs or bank passwords, and SmartPay Assistant will never ask for credentials.',
   },
-  {
-    id: 'faq-5',
-    category: 'REFUNDS',
-    question: 'How do simulated refunds work?',
-    answer:
-      'You can request a refund for an eligible debit transaction. Once reviewed and approved by support or admin, the amount is atomically credited back to your wallet with a REFUND ledger entry.',
-  },
 ];
 
 async function getFaqs(_req, res) {

@@ -122,11 +122,24 @@ export default function HomeDashboardPage() {
         method: 'SIMULATED_BANK_TRANSFER',
         idempotencyKey: `TOPUP-${Date.now()}`,
       });
-      playPaymentSuccessSound(`topup:${res.data?.data?.transaction?._id || Date.now()}`);
-      toast.success(`Added ${formatINR(addMoneyAmount)} to simulated wallet!`);
+      const txn = res.data?.data?.transaction;
       setShowAddModal(false);
       dispatch(fetchWallet());
-      loadDashboard();
+      navigate('/payment-success', {
+        state: {
+          title: 'Payment Successful',
+          subtitle: `Added ${formatINR(addMoneyAmount)} to your SmartPay Wallet`,
+          amount: Number(addMoneyAmount),
+          recipient: 'SmartPay Wallet',
+          category: 'Wallet Top-Up',
+          transactionId: txn?._id,
+          referenceId: txn?.referenceId,
+          timestamp: txn?.createdAt,
+          soundKey: `topup:${txn?._id || Date.now()}`,
+          returnTo: '/',
+          returnLabel: 'Back to Dashboard',
+        },
+      });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Top-up failed');
     }

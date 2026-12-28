@@ -10,7 +10,6 @@ const { Notification, NotificationPreference, NotificationTemplate } = require('
 const { LinkedBankAccount } = require('../models/OnboardingAndBank');
 const { ServiceProvider, RechargePlan, SavedBiller, BillPayment } = require('../models/RechargeAndBill');
 const { Budget } = require('../models/SupportAndGovernance');
-const { Advertisement } = require('../models/Advertisement');
 const {
   ROLES,
   BILL_CATEGORIES,
@@ -23,10 +22,6 @@ const {
   NOTIFICATION_CATEGORIES,
   MERCHANT_VERIFICATION_STATUSES,
   FRAUD_REPORT_STATUSES,
-  AD_PLACEMENTS,
-  AD_STATUSES,
-  AD_AUDIENCES,
-  AD_GRADIENTS,
 } = require('../constants');
 const { generateReference } = require('../utils/helpers');
 const { initSqliteDatabase, syncUserAndWalletToSqlite, recordSqlTransaction } = require('../config/sqliteDb');
@@ -813,131 +808,6 @@ async function seedDatabase({ force = false } = {}) {
       category: NOTIFICATION_CATEGORIES.SUBSCRIPTION,
       titleTemplate: 'Upcoming AutoPay Renewal',
       bodyTemplate: 'Your subscription {{name}} (₹{{amount}}) is scheduled to renew on {{date}}.',
-    },
-  ]);
-
-  // Sample Promotional Advertisements (5 active placements + 1 expired sample for Admin CTR review)
-  const adNow = new Date();
-  const adIn30Days = new Date(adNow.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const adIn45Days = new Date(adNow.getTime() + 45 * 24 * 60 * 60 * 1000);
-  const adTwoDaysAgo = new Date(adNow.getTime() - 2 * 24 * 60 * 60 * 1000);
-  const adThirtyDaysAgo = new Date(adNow.getTime() - 30 * 24 * 60 * 60 * 1000);
-  const adminId = createdUsers['admin@smartpay.demo']._id;
-
-  await Advertisement.insertMany([
-    {
-      title: 'Zero-Fee Simulated Transfers & Smart AutoPay',
-      description: 'Sample campaign: Manage recurring utility schedules and verified transfers cleanly from one dashboard.',
-      advertiserName: 'SmartPay Product Showcase',
-      placement: AD_PLACEMENTS.HOMEPAGE_BANNER,
-      targetPage: '/',
-      callToActionText: 'Manage AutoPay',
-      destinationUrl: '/autopay',
-      startDate: adTwoDaysAgo,
-      endDate: adIn45Days,
-      status: AD_STATUSES.ACTIVE,
-      priority: 95,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.INDIGO_TEAL,
-      isSample: true,
-      impressionCount: 24,
-      clickCount: 6,
-      createdBy: adminId,
-    },
-    {
-      title: 'Mobile Prepaid, DTH & Utility Plan Hub',
-      description: 'Sample offer: Compare 5G data packs, browse DTH bundles, and enable timely bill due reminders.',
-      advertiserName: 'SmartBill Hub (Sample)',
-      placement: AD_PLACEMENTS.RECHARGE_BILL_OFFERS,
-      targetPage: '/recharge-bills',
-      callToActionText: 'Explore Plans',
-      destinationUrl: '/recharge-bills?tab=MOBILE_PREPAID',
-      startDate: adTwoDaysAgo,
-      endDate: adIn30Days,
-      status: AD_STATUSES.ACTIVE,
-      priority: 90,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.ROYAL_BLUE,
-      isSample: true,
-      impressionCount: 19,
-      clickCount: 4,
-      createdBy: adminId,
-    },
-    {
-      title: 'Share Your SmartPay ID & Referral Demo',
-      description: 'Sample rewards promo: Invite friends to test instant simulated transfers and split bills together safely.',
-      advertiserName: 'SmartPay Community (Sample)',
-      placement: AD_PLACEMENTS.REWARDS_REFERRAL,
-      targetPage: '/profile',
-      callToActionText: 'View SmartPay ID',
-      destinationUrl: '/profile',
-      startDate: adTwoDaysAgo,
-      endDate: adIn30Days,
-      status: AD_STATUSES.ACTIVE,
-      priority: 85,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.EMERALD_TEAL,
-      isSample: true,
-      impressionCount: 15,
-      clickCount: 3,
-      createdBy: adminId,
-    },
-    {
-      title: 'FreshMart Organics Verified Merchant Showcase',
-      description: 'Sample merchant highlight: Verify official store QR codes with QR Shield before confirming checkouts.',
-      advertiserName: 'FreshMart Organics (Sample Merchant)',
-      placement: AD_PLACEMENTS.MERCHANT_OFFERS,
-      targetPage: '/scan-pay',
-      callToActionText: 'Open QR Shield',
-      destinationUrl: '/scan-pay',
-      startDate: adTwoDaysAgo,
-      endDate: adIn30Days,
-      status: AD_STATUSES.ACTIVE,
-      priority: 80,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.AMBER_CORAL,
-      isSample: true,
-      impressionCount: 22,
-      clickCount: 5,
-      createdBy: adminId,
-    },
-    {
-      title: 'Highway FASTag & Broadband Partner Hub',
-      description: 'Sample partner spotlight: Connect supported broadband and highway toll accounts under approved partner services.',
-      advertiserName: 'SmartPay Partners (Sample)',
-      placement: AD_PLACEMENTS.PARTNER_SERVICES,
-      targetPage: '/recharge-bills',
-      callToActionText: 'View FASTag',
-      destinationUrl: '/recharge-bills?tab=FASTAG',
-      startDate: adTwoDaysAgo,
-      endDate: adIn30Days,
-      status: AD_STATUSES.ACTIVE,
-      priority: 75,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.SLATE_INDIGO,
-      isSample: true,
-      impressionCount: 14,
-      clickCount: 2,
-      createdBy: adminId,
-    },
-    {
-      title: 'Seasonal Utility Drive (Expired Sample)',
-      description: 'Expired sample campaign retained solely for Admin Dashboard reporting and archive verification.',
-      advertiserName: 'CityGrid Power (Sample)',
-      placement: AD_PLACEMENTS.RECHARGE_BILL_OFFERS,
-      targetPage: '/recharge-bills',
-      callToActionText: 'View Utility Hub',
-      destinationUrl: '/recharge-bills?tab=ELECTRICITY',
-      startDate: adThirtyDaysAgo,
-      endDate: adTwoDaysAgo,
-      status: AD_STATUSES.EXPIRED,
-      priority: 50,
-      targetAudience: AD_AUDIENCES.ALL,
-      gradientTheme: AD_GRADIENTS.INDIGO_TEAL,
-      isSample: true,
-      impressionCount: 120,
-      clickCount: 15,
-      createdBy: adminId,
     },
   ]);
 
