@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const zlib = require('zlib');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
@@ -57,6 +58,31 @@ app.use(express.json({ limit: '6mb' }));
 app.use(express.urlencoded({ extended: true, limit: '6mb' }));
 app.use(cookieParser());
 app.use(sanitizeRequest);
+
+// Lightweight gzip compression for JSON payloads > 1KB
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip')) return next();
+
+  const originalJson = res.json.bind(res);
+  res.json = (data) => {
+    if (res.headersSent) return originalJson(data);
+    try {
+      const jsonStr = JSON.stringify(data);
+      if (Buffer.byteLength(jsonStr) > 1024) {
+        const compressed = zlib.gzipSync(jsonStr);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.send(compressed);
+      }
+    } catch {
+      // Fallback to uncompressed JSON on serialization edge cases
+    }
+    return originalJson(data);
+  };
+  next();
+});
 
 // Module 6: Sync upload folder initialization + static file serving
 const uploadsRoot = ensureDirSync(path.resolve(process.cwd(), env.uploadDir || 'uploads'));

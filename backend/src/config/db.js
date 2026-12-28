@@ -51,6 +51,10 @@ async function connectDB() {
 
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: env.nodeEnv === 'test' ? 10000 : 20000,
+    maxPoolSize: 20,
+    minPoolSize: 2,
+    maxIdleTimeMS: 30000,
+    connectTimeoutMS: 10000,
   });
 
   await detectReplicaSetSupport();

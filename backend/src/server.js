@@ -18,9 +18,23 @@ let server;
 
 async function syncExistingUsersToLocalStores() {
   try {
-    const users = await User.find({ status: { $ne: 'DELETED' } }).select('fullName email mobile smartPayId role');
+    const [users, wallets, primaryBanks] = await Promise.all([
+      User.find({ status: { $ne: 'DELETED' } })
+        .select('fullName email mobile smartPayId role')
+        .lean(),
+      Wallet.find({}).select('userId balance currency').lean(),
+      LinkedBankAccount.find({ isPrimary: true })
+        .select('_id userId syncWithWallet')
+        .lean(),
+    ]);
+
+    const walletByUser = new Map(wallets.map((w) => [String(w.userId), w]));
+    const bankByUser = new Map(primaryBanks.map((b) => [String(b.userId), b]));
+    const bankBulkOps = [];
+
     for (const u of users) {
-      const wallet = await Wallet.findOne({ userId: u._id });
+      const uid = String(u._id);
+      const wallet = walletByUser.get(uid);
       const balance = wallet ? Number(wallet.balance) : 1000;
 
       syncUserAndWalletToSqlite({
@@ -35,17 +49,38 @@ async function syncExistingUsersToLocalStores() {
       });
 
       if (!/@smartpay\.demo$/i.test(String(u.email || ''))) {
-        const bank = await LinkedBankAccount.findOne({ userId: u._id, isPrimary: true });
+        const bank = bankByUser.get(uid);
         if (bank && !bank.syncWithWallet) {
-          await LinkedBankAccount.updateOne(
-            { _id: bank._id },
-            { $set: { simulatedBankBalance: balance, syncWithWallet: true } }
-          );
+          bankBulkOps.push({
+            updateOne: {
+              filter: { _id: bank._id },
+              update: { $set: { simulatedBankBalance: balance, syncWithWallet: true } },
+            },
+          });
         }
       }
     }
+
+    if (bankBulkOps.length > 0) {
+      await LinkedBankAccount.bulkWrite(bankBulkOps, { ordered: false });
+    }
   } catch (err) {
     logger.warn('Startup local sync skipped', { error: err.message });
+  }
+}
+
+async function runPostStartupMaintenance() {
+  try {
+    if (env.useMemoryDb || env.autoSeedIfEmpty) {
+      const userCount = await User.estimatedDocumentCount();
+      if (userCount === 0) {
+        const seedRes = await seedDatabase({ force: false });
+        logger.info('Database auto-seed check', seedRes);
+      }
+    }
+    await syncExistingUsersToLocalStores();
+  } catch (err) {
+    logger.warn('Post-startup maintenance warning', { error: err.message });
   }
 }
 
@@ -64,18 +99,15 @@ async function startServer() {
     }
     await connectDB();
 
-    if (env.useMemoryDb || env.autoSeedIfEmpty) {
-      const seedRes = await seedDatabase({ force: false });
-      logger.info('Database auto-seed check', seedRes);
-    }
-
-    await syncExistingUsersToLocalStores();
-
     server = http.createServer(app);
     initSocketServer(server);
 
     server.listen(env.port, '0.0.0.0', () => {
       logger.info(`SmartPay backend listening on port ${env.port} (${env.nodeEnv})`);
+      // Run seed check & SQLite/bank sync asynchronously so health checks & API requests are never blocked on boot
+      setImmediate(() => {
+        runPostStartupMaintenance().catch(() => {});
+      });
     });
   } catch (err) {
     logger.error('Failed to start SmartPay server', {
