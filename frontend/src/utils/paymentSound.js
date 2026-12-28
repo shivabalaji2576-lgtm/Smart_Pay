@@ -2,11 +2,11 @@ const SOUND_PREFERENCE_KEY = 'smartpay_payment_sound_enabled';
 const PLAYED_KEYS_STORAGE_KEY = 'smartpay_played_payment_sounds';
 const MAX_STORED_KEYS = 50;
 
-// Ascending F Major chime (F5 -> A5 -> C6): crisp on mobile speakers and gentle on desktop
+// Ascending F Major chime (F5 -> A5 -> C6): crisp on mobile speakers and clear on desktop
 const PAYMENT_SUCCESS_NOTES = [
-  { frequency: 698.46, delay: 0.0, duration: 0.22, gain: 0.16 },
-  { frequency: 880.0, delay: 0.09, duration: 0.24, gain: 0.18 },
-  { frequency: 1046.5, delay: 0.19, duration: 0.42, gain: 0.22 },
+  { frequency: 698.46, delay: 0.0, duration: 0.22, gain: 0.45 },
+  { frequency: 880.0, delay: 0.09, duration: 0.24, gain: 0.5 },
+  { frequency: 1046.5, delay: 0.19, duration: 0.42, gain: 0.55 },
 ];
 
 let sharedAudioContext = null;
@@ -141,14 +141,20 @@ export function installPaymentAudioUnlockListeners() {
     return () => {};
   }
   listenersInstalled = true;
+  // Ensure any previously saved mute flag is cleared since the mute toggle was removed
+  setPaymentSoundEnabled(true);
   const onFirstGesture = () => {
     unlockPaymentAudio();
   };
   window.addEventListener('pointerdown', onFirstGesture, { passive: true, capture: true });
+  window.addEventListener('touchend', onFirstGesture, { passive: true, capture: true });
+  window.addEventListener('click', onFirstGesture, { passive: true, capture: true });
   window.addEventListener('keydown', onFirstGesture, { passive: true, capture: true });
 
   return () => {
     window.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+    window.removeEventListener('touchend', onFirstGesture, { capture: true });
+    window.removeEventListener('click', onFirstGesture, { capture: true });
     window.removeEventListener('keydown', onFirstGesture, { capture: true });
     listenersInstalled = false;
   };
@@ -210,6 +216,77 @@ function scheduleChimeNotes(ctx) {
   }
 }
 
+let cachedWavUrl = null;
+
+function buildChimeWavDataUrl() {
+  if (cachedWavUrl) return cachedWavUrl;
+  if (typeof btoa !== 'function') return null;
+  const sampleRate = 22050;
+  const totalDuration = 0.65;
+  const numSamples = Math.floor(sampleRate * totalDuration);
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  for (let i = 0; i < numSamples; i += 1) {
+    const t = i / sampleRate;
+    let sample = 0;
+    for (const note of PAYMENT_SUCCESS_NOTES) {
+      const nt = t - note.delay;
+      if (nt >= 0 && nt <= note.duration) {
+        const env = Math.min(1, nt / 0.014) * Math.exp((-4.5 * nt) / note.duration);
+        sample +=
+          (Math.sin(2 * Math.PI * note.frequency * nt) +
+            0.18 * Math.sin(2 * Math.PI * note.frequency * 2 * nt)) *
+          note.gain *
+          env;
+      }
+    }
+    const clamped = Math.max(-1, Math.min(1, sample));
+    view.setInt16(44 + i * 2, Math.floor(clamped * 32767), true);
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  cachedWavUrl = `data:audio/wav;base64,${btoa(binary)}`;
+  return cachedWavUrl;
+}
+
+async function playFallbackWavChime() {
+  if (typeof Audio !== 'function') return false;
+  try {
+    const url = buildChimeWavDataUrl();
+    if (!url) return false;
+    const audio = new Audio(url);
+    audio.volume = 0.85;
+    await audio.play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Plays a pleasant ascending payment completion chime once per unique `key`.
  */
@@ -237,7 +314,11 @@ export async function playPaymentSuccessSound(input) {
 
   const ctx = audioContext || getOrCreateAudioContext(AudioContextClass);
   if (!ctx || ctx.state === 'closed') {
-    return false;
+    const playedFallback = !audioContext && !AudioContextClass ? await playFallbackWavChime() : false;
+    if (playedFallback && key) {
+      markPlayedPaymentSoundKey(key, sessionStore);
+    }
+    return playedFallback;
   }
 
   if (key) {
@@ -248,9 +329,15 @@ export async function playPaymentSuccessSound(input) {
     if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
       await ctx.resume();
     }
+    if (ctx.state === 'suspended' && !audioContext && !AudioContextClass) {
+      return await playFallbackWavChime();
+    }
     scheduleChimeNotes(ctx);
     return true;
   } catch {
+    if (!audioContext && !AudioContextClass) {
+      return await playFallbackWavChime();
+    }
     return false;
   }
 }
