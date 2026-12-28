@@ -2,11 +2,22 @@ const SOUND_PREFERENCE_KEY = 'smartpay_payment_sound_enabled';
 const PLAYED_KEYS_STORAGE_KEY = 'smartpay_played_payment_sounds';
 const MAX_STORED_KEYS = 50;
 
-// Ascending F Major chime (F5 -> A5 -> C6): crisp on mobile speakers and clear on desktop
+// 5-second celebratory ascending chime & warm resolving chord shimmer
 const PAYMENT_SUCCESS_NOTES = [
-  { frequency: 698.46, delay: 0.0, duration: 0.22, gain: 0.45 },
-  { frequency: 880.0, delay: 0.09, duration: 0.24, gain: 0.5 },
-  { frequency: 1046.5, delay: 0.19, duration: 0.42, gain: 0.55 },
+  // Opening bright arpeggio
+  { frequency: 523.25, delay: 0.0, duration: 0.45, gain: 0.42 },   // C5
+  { frequency: 659.25, delay: 0.16, duration: 0.45, gain: 0.44 },  // E5
+  { frequency: 783.99, delay: 0.32, duration: 0.50, gain: 0.46 },  // G5
+  { frequency: 1046.50, delay: 0.50, duration: 0.85, gain: 0.50 }, // C6
+  // Uplifting second phrase
+  { frequency: 783.99, delay: 1.35, duration: 0.40, gain: 0.42 },  // G5
+  { frequency: 880.00, delay: 1.52, duration: 0.40, gain: 0.44 },  // A5
+  { frequency: 987.77, delay: 1.70, duration: 0.45, gain: 0.46 },  // B5
+  { frequency: 1318.51, delay: 1.90, duration: 0.95, gain: 0.50 }, // E6
+  // Warm resolving final chord (sustains to 5.0 seconds)
+  { frequency: 523.25, delay: 2.85, duration: 2.15, gain: 0.34 },  // C5
+  { frequency: 783.99, delay: 2.95, duration: 2.05, gain: 0.34 },  // G5
+  { frequency: 1046.50, delay: 3.05, duration: 1.95, gain: 0.42 }, // C6
 ];
 
 let sharedAudioContext = null;
@@ -222,7 +233,7 @@ function buildChimeWavDataUrl() {
   if (cachedWavUrl) return cachedWavUrl;
   if (typeof btoa !== 'function') return null;
   const sampleRate = 22050;
-  const totalDuration = 0.65;
+  const totalDuration = 5.0;
   const numSamples = Math.floor(sampleRate * totalDuration);
   const buffer = new ArrayBuffer(44 + numSamples * 2);
   const view = new DataView(buffer);
