@@ -47,23 +47,26 @@ export function loadGoogleIdentityScript() {
   gisLoadPromise = new Promise((resolve, reject) => {
     const existing = document.querySelector(`script[src="${GIS_SCRIPT_SRC}"]`);
     if (existing) {
-      existing.addEventListener('load', () => resolve(window.google), { once: true });
-      existing.addEventListener(
-        'error',
-        () => {
-          gisLoadPromise = null;
-          reject(new Error('Failed to load Google Identity script.'));
-        },
-        { once: true }
-      );
-      return;
+      if (window.google?.accounts?.oauth2?.initTokenClient) {
+        resolve(window.google);
+        return;
+      }
+      // Remove stale or previously failed script tag so we can load cleanly
+      existing.remove();
     }
 
     const script = document.createElement('script');
     script.src = GIS_SCRIPT_SRC;
     script.async = true;
     script.defer = true;
+
+    const timeoutId = setTimeout(() => {
+      gisLoadPromise = null;
+      reject(new Error('Timed out loading Google Sign-In. Check your internet connection or ad-blocker.'));
+    }, 12000);
+
     script.onload = () => {
+      clearTimeout(timeoutId);
       if (window.google?.accounts?.oauth2?.initTokenClient) {
         resolve(window.google);
       } else {
@@ -72,6 +75,7 @@ export function loadGoogleIdentityScript() {
       }
     };
     script.onerror = () => {
+      clearTimeout(timeoutId);
       gisLoadPromise = null;
       reject(new Error('Could not load accounts.google.com/gsi/client. Check internet connection.'));
     };
@@ -213,10 +217,15 @@ export async function syncGoogleContactsWithOAuth({ clientId } = {}) {
       error_callback: (err) => {
         if (err?.type === 'popup_closed') {
           finish({ status: 'CANCELLED' });
+        } else if (err?.type === 'popup_failed_to_open') {
+          finish({
+            status: 'ERROR',
+            error: 'Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.',
+          });
         } else {
           finish({
             status: 'ERROR',
-            error: err?.message || 'Google sign-in popup was blocked or failed to open.',
+            error: err?.message || 'Google sign-in popup failed to open.',
           });
         }
       },
