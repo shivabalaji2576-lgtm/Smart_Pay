@@ -18,7 +18,37 @@ const { logAudit } = require('./auditService');
 const { createAndDispatchNotification } = require('./notificationService');
 
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCK_DURATION_MS = 15 * 60 * 1000;
+const LOCK_DURATION_MS = 10 * 60 * 1000;
+const USER_AUTH_WINDOW_MS = 10 * 60 * 1000;
+const MAX_USER_AUTH_ATTEMPTS = 5;
+const userAuthAttemptTracker = new Map();
+
+function enforceUserAuthAttemptLimit(scope, rawKey) {
+  const cleanKey = String(rawKey || '').trim().toLowerCase();
+  if (!cleanKey) return;
+  const mapKey = `${scope}:${cleanKey}`;
+  const now = Date.now();
+  const record = userAuthAttemptTracker.get(mapKey);
+
+  if (!record || record.resetAt <= now) {
+    userAuthAttemptTracker.set(mapKey, { count: 1, resetAt: now + USER_AUTH_WINDOW_MS });
+    if (userAuthAttemptTracker.size > 5000) {
+      for (const [k, v] of userAuthAttemptTracker.entries()) {
+        if (v.resetAt <= now) userAuthAttemptTracker.delete(k);
+      }
+    }
+    return;
+  }
+
+  record.count += 1;
+  if (record.count > MAX_USER_AUTH_ATTEMPTS) {
+    throw new ApiError(
+      429,
+      'Too many attempts. Try after 10 minutes.',
+      'AUTH_TRY_AFTER_10_MIN'
+    );
+  }
+}
 
 function signAccessToken(user, sessionId) {
   return jwt.sign(
@@ -92,6 +122,7 @@ async function createSessionAndTokens(user, meta = {}) {
 }
 
 async function registerUser(payload, meta = {}) {
+  enforceUserAuthAttemptLimit('signup', payload.mobile || payload.email);
   const existing = await User.findOne({
     $or: [{ email: payload.email.toLowerCase() }, { mobile: payload.mobile }],
     status: { $ne: 'DELETED' },
@@ -224,6 +255,8 @@ async function loginUser({ identifier, password, deviceName, deviceFingerprint }
     $or: [{ email: cleanId }, { mobile: identifier.trim() }, { smartPayId: cleanId }],
   }).select('+passwordHash');
 
+  enforceUserAuthAttemptLimit('login', user ? String(user._id) : cleanId);
+
   if (!user || user.status === 'DELETED') {
     await LoginHistory.create({
       identifier: cleanId,
@@ -243,7 +276,7 @@ async function loginUser({ identifier, password, deviceName, deviceFingerprint }
   if (user.lockUntil && user.lockUntil > new Date()) {
     throw new ApiError(
       423,
-      'Account temporarily locked due to multiple failed login attempts. Try again later.',
+      'Account temporarily locked due to multiple failed login attempts. Try after 10 minutes.',
       'ACCOUNT_LOCKED'
     );
   }
@@ -692,6 +725,7 @@ async function checkSignupMobileStatus(mobileRaw) {
 
 async function startMobileSignup(mobileRaw) {
   const mobile = String(mobileRaw || '').trim();
+  enforceUserAuthAttemptLimit('signup', mobile);
   const candidates = buildMobileLookupCandidates(mobile);
   const existingUser = await User.findOne({ mobile: { $in: candidates }, status: { $ne: 'DELETED' } });
   if (existingUser) {
@@ -755,6 +789,7 @@ async function startOtpLogin(mobileRaw) {
   const mobile = String(mobileRaw || '').trim();
   const candidates = buildMobileLookupCandidates(mobile);
   const user = await User.findOne({ mobile: { $in: candidates }, status: 'ACTIVE' });
+  enforceUserAuthAttemptLimit('login', user ? String(user._id) : mobile);
   if (!user) {
     throw new ApiError(404, 'No active account found for this mobile number.', 'USER_NOT_FOUND');
   }

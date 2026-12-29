@@ -417,4 +417,40 @@ describe('Authentication, Refresh Token Rotation & RBAC', () => {
     expect(meRes.status).toBe(200);
     expect(meRes.body.data.user.mobile).toBe(mobile);
   });
+
+  test('Blocks same user after 5 login attempts or 5 create-user attempts with Try after 10 minutes', async () => {
+    const signupMobile = '9876577701';
+    for (let i = 0; i < 5; i += 1) {
+      const res = await request(app).post('/api/auth/signup/start').send({ mobile: signupMobile });
+      expect(res.status).toBe(200);
+    }
+    const sixthSignup = await request(app).post('/api/auth/signup/start').send({ mobile: signupMobile });
+    expect(sixthSignup.status).toBe(429);
+    expect(sixthSignup.body.code).toBe('AUTH_TRY_AFTER_10_MIN');
+    expect(sixthSignup.body.message).toMatch(/try after 10 minutes/i);
+
+    const loginMobile = '9876577702';
+    const regRes = await request(app).post('/api/auth/register').send({
+      fullName: 'Limit Test User',
+      email: 'limituser@smartpay.demo',
+      mobile: loginMobile,
+      password: 'Password123',
+    });
+    expect(regRes.status).toBe(201);
+
+    for (let i = 0; i < 5; i += 1) {
+      const loginRes = await request(app).post('/api/auth/login').send({
+        identifier: loginMobile,
+        password: 'Password123',
+      });
+      expect(loginRes.status).toBe(200);
+    }
+    const sixthLogin = await request(app).post('/api/auth/login').send({
+      identifier: loginMobile,
+      password: 'Password123',
+    });
+    expect(sixthLogin.status).toBe(429);
+    expect(sixthLogin.body.code).toBe('AUTH_TRY_AFTER_10_MIN');
+    expect(sixthLogin.body.message).toMatch(/try after 10 minutes/i);
+  });
 });
